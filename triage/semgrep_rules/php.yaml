@@ -1,0 +1,107 @@
+# Reglas locales de Semgrep para PHP. Objetivo: RECALL alto, precisión baja a propósito.
+rules:
+  - id: php-precio-del-cliente
+    languages: [php]
+    severity: ERROR
+    message: Precio, monto o cantidad tomado de la petición para armar el cobro
+    metadata: {cwe: ["CWE-602: Client-Side Enforcement of Server-Side Security"], confidence: LOW}
+    # Por expresión regular y no por AST: lo que importa es el par clave => valor dentro de un
+    # arreglo, y el valor tiene que NO ser un número literal (eso ya sería un precio del servidor).
+    pattern-regex: '["''](unit_price|unitPrice|amount|transaction_amount|price|precio|monto|importe|quantity|cantidad|cost|costo|total)["'']\s*=>\s*(?![0-9.]+\s*[,)\]])[^,\n]+'
+
+  - id: php-entrada-sin-validar
+    languages: [php]
+    severity: WARNING
+    message: Dato del cuerpo de la petición convertido de tipo sin validarlo
+    metadata: {cwe: ["CWE-20: Improper Input Validation"], confidence: LOW}
+    pattern-regex: '\((float|int|double|bool)\)\s*\$[A-Za-z_]\w*\s*\['
+
+  - id: php-sqli
+    languages: [php]
+    severity: ERROR
+    message: Consulta SQL construida con interpolación
+    metadata: {cwe: ["CWE-89: SQL Injection"], confidence: MEDIUM}
+    pattern-either:
+      - pattern: mysqli_query($C, "...$X...")
+      - pattern: $C->query("...$X...")
+      - pattern: $C->exec("...$X...")
+      - pattern: mysql_query("...$X...")
+      - pattern: pg_query($C, "...$X...")
+
+  - id: php-comando-con-variable
+    languages: [php]
+    severity: ERROR
+    message: Comando de sistema construido con una variable
+    metadata: {cwe: ["CWE-78: OS Command Injection"], confidence: MEDIUM}
+    pattern-either:
+      - pattern: shell_exec($X)
+      - pattern: exec($X, ...)
+      - pattern: system($X, ...)
+      - pattern: passthru($X, ...)
+      - pattern: proc_open($X, ...)
+
+  - id: php-include-con-variable
+    languages: [php]
+    severity: ERROR
+    message: include/require con una ruta que no es literal
+    metadata: {cwe: ["CWE-98: Remote File Inclusion"], confidence: MEDIUM}
+    patterns:
+      - pattern-either:
+          - pattern: include $X;
+          - pattern: include_once $X;
+          - pattern: require $X;
+          - pattern: require_once $X;
+      - pattern-not: include "...";
+      - pattern-not: include_once "...";
+      - pattern-not: require "...";
+      - pattern-not: require_once "...";
+      # require __DIR__ . '/x.php' es una ruta fija resuelta en tiempo de compilación: no hay
+      # nada que un atacante pueda mover ahí. Va por expresión regular porque el patrón AST
+      # no distingue la concatenación con una constante mágica.
+      - pattern-not-regex: '(include|require)(_once)?\s+(__DIR__|__FILE__|dirname\()'
+
+  - id: php-xss-eco-directo
+    languages: [php]
+    severity: ERROR
+    message: Dato de la petición escrito directamente en la respuesta
+    metadata: {cwe: ["CWE-79: Cross-site Scripting"], confidence: MEDIUM}
+    pattern-either:
+      - pattern: echo $_GET[$K];
+      - pattern: echo $_POST[$K];
+      - pattern: echo $_REQUEST[$K];
+      - pattern: print $_GET[$K];
+
+  - id: php-archivo-con-variable
+    languages: [php]
+    severity: WARNING
+    message: Ruta de archivo construida con una variable
+    metadata: {cwe: ["CWE-22: Path Traversal"], confidence: LOW}
+    patterns:
+      - pattern-either:
+          - pattern: file_get_contents($X)
+          - pattern: file_put_contents($X, ...)
+          - pattern: fopen($X, ...)
+          - pattern: unlink($X)
+          - pattern: readfile($X)
+          - pattern: move_uploaded_file($T, $X)
+      - pattern-not: file_get_contents("...")
+      - pattern-not: file_get_contents("php://input")
+      - pattern-not: fopen("...", ...)
+
+  - id: php-respuesta-de-api-al-cliente
+    languages: [php]
+    severity: WARNING
+    message: La respuesta cruda de un servicio externo se devuelve al cliente
+    metadata: {cwe: ["CWE-209: Information Exposure Through an Error Message"], confidence: LOW}
+    pattern-either:
+      - pattern: echo json_encode([..., "mp" => $X, ...]);
+      - pattern: echo json_encode([..., "error" => $X, ...]);
+
+  - id: php-cors-abierto
+    languages: [php]
+    severity: WARNING
+    message: CORS abierto a cualquier origen
+    metadata: {cwe: ["CWE-942: Permissive Cross-domain Policy"], confidence: HIGH}
+    pattern-either:
+      - pattern: 'header("Access-Control-Allow-Origin: *");'
+      - pattern: "header('Access-Control-Allow-Origin: *');"

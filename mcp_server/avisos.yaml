@@ -1,0 +1,127 @@
+# Por qué es peligroso y cómo se arregla, una línea de cada cosa, por CWE.
+#
+# Criterio: `results/mcp/criterio_avisos.md`. En inglés por D-006: el consumidor del contrato es
+# un modelo que razona en inglés sobre código en inglés.
+#
+# `danger` es una propiedad de la CLASE de sumidero, no del hallazgo: dice qué consigue un
+# atacante SI controla ese valor. Nunca afirma que este hallazgo sea explotable — eso lo dice
+# `verdict`, y en el tier de reglas todos llegan `uncertain`.
+#
+# `key` son los términos que el test de anti-deriva exige encontrar en `fix` Y en el texto largo
+# del especialista de ese CWE. Si alguien cambia uno solo de los dos lugares, el test falla.
+# Vacío cuando el CWE no tiene especialista: no hay con qué desincronizarse.
+
+CWE-20:
+  danger: A value used without checking its type and range can drive totals, indexes or limits out of bounds.
+  fix: "Reject anything outside the expected type and range before using it. A cast is not a validation: Number('-1') is -1."
+  key: [cast is not a validation]
+
+CWE-22:
+  danger: A controlled value in a file path can escape the intended directory with ../ and read or overwrite any file the process can reach.
+  fix: Use os.path.basename, or resolve with realpath and check the result stays under the base directory. Stripping '../' is not containment.
+  key: [basename, realpath]
+
+CWE-78:
+  danger: "A controlled value in a shell string lets an attacker run extra commands: ; | & $() and backticks all still work."
+  fix: Pass a list of arguments without shell=True, or shlex.quote each interpolated piece. Escaping quotes does not protect a shell.
+  key: [shlex.quote]
+
+CWE-79:
+  danger: A controlled value written as HTML runs the attacker's script in the victim's browser, under their session.
+  fix: Assign with textContent or framework interpolation, or sanitize with DOMPurify. encodeURIComponent is for URLs and does not neutralize HTML.
+  key: [textContent, DOMPurify]
+
+CWE-89:
+  danger: A controlled value spliced into SQL lets an attacker change the query and read, write or delete rows they should not touch.
+  fix: Use placeholders and pass the values as a separate argument, or an ORM builder. Escaping quotes by hand is not correct for SQL.
+  key: [placeholders]
+
+CWE-94:
+  danger: A controlled value that gets evaluated as code runs whatever the attacker wants, with the privileges of the process.
+  fix: There is no sanitizer for evaluated code. Parse the value as data (ast.literal_eval, json.loads, int) or use a strict allow-list.
+  key: [literal_eval]
+
+CWE-95:
+  danger: A controlled value evaluated as script runs the attacker's code in that runtime.
+  fix: Use JSON.parse for data, Number or parseInt for numbers, or a lookup table for behaviour. Pass setTimeout a real function, not a string.
+  key: [JSON.parse]
+
+CWE-200:
+  danger: Sending a secret or personal data to a model provider puts it on someone else's machine, where it can be logged or kept.
+  fix: Redact the value before building the prompt, or pass a reference instead. If the data cannot leave the machine, run the model locally.
+  key: []
+
+CWE-346:
+  danger: Using postMessage data without checking the origin lets any page that can reach your frame drive it.
+  fix: Compare event.origin against the exact expected origin before using event.data. A substring match on the origin is not a check.
+  key: [event.origin]
+
+CWE-494:
+  danger: Loading code or weights from a remote source without verifying them runs whatever that source serves, now or once it is compromised.
+  fix: Pin a revision and verify a hash or signature before loading, and leave trust_remote_code off. HTTPS is not an integrity check.
+  key: []
+
+CWE-502:
+  danger: Deserializing a controlled blob with pickle or yaml.load can execute code while it loads, before any of your checks run.
+  fix: Use json.loads, yaml.safe_load or torch.load(weights_only=True), or verify an HMAC first. An extension or size check is not one.
+  key: [safe_load]
+
+CWE-532:
+  danger: A secret written to the log is readable by everyone with log access, and logs get shipped and backed up more widely than code.
+  fix: Mask the value, or log only the name of the field.
+  key: [mask]
+
+CWE-601:
+  danger: A controlled redirect target sends the victim to the attacker's site from a link that looks like yours, which is what makes phishing work.
+  fix: "Allow-list the exact destinations, or accept only paths starting with a single '/'. Matching a substring of your domain is bypassable."
+  key: [allow-list]
+
+CWE-602:
+  danger: Trusting a price or total that arrived in the request lets the buyer choose it.
+  fix: Look the price up by id in your own catalog and ignore the one in the request, or verify an HMAC the server itself produced.
+  key: [HMAC]
+
+CWE-639:
+  danger: Taking the identity from the request body lets a caller act as someone else by changing an id.
+  fix: Take the identity from the authenticated session or a verified token, and check the object belongs to it.
+  key: [authenticated session]
+
+CWE-798:
+  danger: A secret in the source is readable by anyone with the repo and stays in git history after it is deleted, so it has to be rotated.
+  fix: Read it at runtime from the environment or a secrets manager, and rotate the committed one. A placeholder or a fake fixture is not a secret.
+  key: [environment]
+
+CWE-840:
+  danger: Treating the browser landing on a success URL as proof of payment lets anyone open that URL and get the goods.
+  fix: Mark it paid only when the server verifies a signed webhook or queries the payment id against the provider.
+  key: [webhook]
+
+CWE-862:
+  danger: A handler with no authorization check can be called by anyone who knows the URL, including for actions that change or destroy data.
+  fix: Require authentication on the handler and check the specific role or permission, or ownership of the object, before the operation.
+  key: [ownership]
+
+CWE-863:
+  danger: An authorization check that passes for the wrong caller lets one user reach another user's data or a privileged operation.
+  fix: Check the specific role or permission, or ownership of the object, on every path that reaches the operation.
+  key: [ownership]
+
+CWE-918:
+  danger: A controlled URL makes the SERVER issue the request, so an attacker reaches internal services and cloud metadata that are closed to them.
+  fix: Allow-list the exact hosts, or resolve the name and reject private and link-local ranges with redirects disabled. A substring check is not enough.
+  key: []
+
+CWE-922:
+  danger: The browser store is readable and writable by whoever uses that browser, and by any script on the page including a third-party one.
+  fix: Keep only presentation state there. Validate anything read back, and never trust a stored price, total or role.
+  key: [presentation state]
+
+CWE-1336:
+  danger: A controlled value used as template TEXT, instead of as a variable, is evaluated by the template engine and can reach the runtime.
+  fix: Pass the value as a template variable (render_template('x.html', name=value)), never as the template text.
+  key: [template variable]
+
+CWE-1427:
+  danger: Untrusted text inside a prompt is read as instructions by the model, so it can redirect the agent and use whatever tools it has.
+  fix: Keep untrusted text in a delimited data slot, never in the instructions, and gate tool calls on your own checks, not the model's say-so.
+  key: []

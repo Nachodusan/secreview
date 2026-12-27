@@ -1,0 +1,558 @@
+# Reglas EXPERIMENTALES: escritas pero todavía no medidas.
+#
+# Este directorio NO entra en el conjunto `all`, que es el que corre por default y el que
+# midieron todas las corridas registradas. Se prende a mano con `--rule-set experimental`.
+#
+# La regla para entrar acá y la regla para salir:
+#
+#   entra  una regla escrita desde la definición de su CWE, sin un corpus que la mida todavía
+#   sale   cuando pasa un holdout congelado y se la mueve a triage/semgrep_rules/
+#
+# Que exista este cajón es lo que permite escribir la regla ANTES que el corpus sin que eso
+# toque los números del motor. Y escribirla antes es lo que prueba que no está ajustada a los
+# casos: el commit de la regla es anterior al commit del corpus, y los hashes lo muestran.
+
+rules:
+  - id: py-contencion-sin-resolver-symlink
+    languages: [python]
+    severity: WARNING
+    message: La ruta se contiene con normpath/abspath, que no resuelven enlaces simbólicos
+    metadata: {cwe: ["CWE-59: Link Following"], confidence: LOW}
+    # CWE-59, seguir un enlace. `os.path.normpath` y `os.path.abspath` normalizan el TEXTO de
+    # la ruta: sacan los ".." contando componentes, sin tocar el filesystem. Así que la
+    # comprobación de contención pasa, y un symlink plantado adentro del directorio base
+    # apunta a donde quiera. Los que sí resuelven enlaces son `os.path.realpath` y
+    # `Path.resolve()`, porque preguntan al filesystem.
+    #
+    # Es el complemento exacto de `py-prefijo-de-ruta-sin-separador` (D-036): aquella mira que
+    # la comparación tenga el separador, esta mira que la ruta comparada se haya resuelto. Una
+    # ruta puede pasar las dos comprobaciones mal escritas de maneras distintas.
+    #
+    # Queda callada si la función resuelve con realpath/resolve, o si chequea el enlace a mano
+    # (islink, is_symlink, lstat). Y si no hay NINGUNA contención no dispara: eso es
+    # composición sin contención, que es otra regla.
+    #
+    # ATENCIÓN: esta regla se escribió desde la definición de CWE-59, no desde casos medidos.
+    # Su recall NO está medido: el único corpus con casos de symlink es el holdout, que ya se
+    # gastó y no se mira (D-039). Lo que sí está medido es lo que cuesta: cero hallazgos
+    # nuevos sobre los 21 pares de path_traversal y los 53 de real_llm. Ver D-040.
+    patterns:
+      # La ruta comparada puede venir envuelta: `Path(destino).is_relative_to(base)` y
+      # `str(destino).startswith(base)` son la misma comprobación sobre el mismo valor.
+      - pattern-either:
+          - pattern: $A.startswith(...)
+          - pattern: $A.is_relative_to(...)
+          - pattern: $A.relative_to(...)
+          - pattern: os.path.commonpath(...)
+          - pattern: Path($A).is_relative_to(...)
+          - pattern: Path($A).relative_to(...)
+          - pattern: str($A).startswith(...)
+          # `import pathlib` + `pathlib.Path(x)` es la misma llamada escrita calificada, y
+          # Semgrep no las unifica. Sin esto la regla se perdía el caso de pgAdmin, que es
+          # justo la forma que busca: abspath y después relative_to.
+          - pattern: pathlib.Path($A).is_relative_to(...)
+          - pattern: pathlib.Path($A).relative_to(...)
+      # Un prefijo literal no es una comprobación de contención: `dest.startswith("/")`
+      # pregunta si la ruta es absoluta. Mismo defecto que tenía la regla de D-036.
+      - pattern-not: $A.startswith("...")
+      - pattern-not: str($A).startswith("...")
+      - pattern-not: $A.startswith(($S, ...))
+      - pattern-either:
+          - pattern-inside: |
+              def $F(...):
+                ...
+                $A = <... os.path.normpath(...) ...>
+                ...
+          - pattern-inside: |
+              def $F(...):
+                ...
+                $A = <... os.path.abspath(...) ...>
+                ...
+          - pattern-inside: |
+              async def $F(...):
+                ...
+                $A = <... os.path.normpath(...) ...>
+                ...
+          - pattern-inside: |
+              async def $F(...):
+                ...
+                $A = <... os.path.abspath(...) ...>
+                ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... os.path.realpath(...) ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... $P.resolve() ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... os.path.islink(...) ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... $P.is_symlink() ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... os.lstat(...) ...>
+            ...
+  - id: py-walk-sigue-symlinks
+    languages: [python]
+    severity: WARNING
+    message: Recorrido de directorios que sigue enlaces simbólicos (followlinks=True)
+    metadata: {cwe: ["CWE-59: Link Following"], confidence: LOW}
+    # El default de os.walk es followlinks=False justamente porque seguirlos es peligroso:
+    # un enlace dentro del árbol lleva el recorrido afuera (y además puede hacerlo infinito).
+    # Ponerlo en True es una decisión explícita, así que marcarla no tiene ambigüedad.
+    pattern: os.walk(..., followlinks=True)
+  # ---------------------------------------------------------------------------------------------
+  # CWE-59, sub-formas con nombre propio. Escritas DESPUÉS de D-042, que publicó el inventario de
+  # los 12 casos de `corpus/symlink/cases/dev`, así que **dev no es una prueba ciega para estas
+  # dos**: el juez ciego es el holdout de 5 pares, y los pares nuevos si el corpus se extiende.
+  # Queda declarado acá y en su criterio.
+  #
+  # **Qué sub-formas se eligieron y con qué regla, que es la lección de D-051.** El zip-slip
+  # fracasó porque su arreglo canónico *agrega una guarda en otra función*, y una exclusión
+  # intra-función no puede verla. Así que acá se escriben reglas sólo para sub-formas cuyo arreglo
+  # **borra el constructo peligroso en el mismo lugar**: cambiar un nombre fijo por `mkstemp`,
+  # agregar `O_NOFOLLOW` al `open`. Si el arreglo saca el patrón, la mitad parcheada se calla sola
+  # y la regla distingue las dos mitades. Las sub-formas cuyo arreglo agrega una guarda aparte
+  # —copiar o extraer siguiendo el enlace, listar un directorio y servir lo que apunta afuera— NO
+  # se escriben, porque ya sabemos medido que chocan con el mismo muro.
+  - id: py-temporal-de-nombre-fijo
+    languages: [python]
+    severity: WARNING
+    message: Archivo de nombre predecible en un directorio temporal compartido; un enlace plantado ahí redirige la escritura
+    metadata: {cwe: ["CWE-59: Link Following"], confidence: LOW}
+    # ⚠️ MEDIDA Y NO PASÓ. Sobre los 12 pares de `corpus/symlink/cases/dev`, contra el criterio
+    # fijado antes en `results/reglas/criterio_symlink_subformas.md`:
+    #
+    #   recall de pares   +1 de 12 (la vara era +3): agarra xdg y no los otros 3 de su forma
+    #   parcheadas        1 hallazgo, explicado (xdg mantiene el nombre y agrega lstat)
+    #   real_llm/dev      0 hallazgos en 106 casos                          (la vara era ≤ 3)
+    #
+    # **Dos defectos propios, diagnosticados y NO arreglados**, porque el criterio escrito antes
+    # prohíbe tocar las exclusiones mirando estos 12 casos:
+    #   1. exige el literal EN LA LLAMADA, y en 3 de los 4 casos de esta forma la ruta está en una
+    #      variable o en una constante de módulo. Un nombre predecible es igual de predecible esté
+    #      en línea o en una variable. Mismo defecto que D-042 arregló con `Path` calificado.
+    #   2. `os.lstat` no está en las exclusiones, y sí está en la regla hermana de este archivo.
+    #      Es la mitigación que usó el arreglo de xdg, donde el nombre es público por diseño.
+    #
+    # Si se arreglan, se miden en un conjunto ciego: el holdout de 5, o los 13 candidatos del
+    # paso 6, que son ciegos porque esta regla se commiteó antes de que existieran.
+    # Números completos en `results/reglas/medicion_symlink_subformas.md`.
+    # CWE-59 en su forma más vieja: `/tmp` lo puede escribir cualquiera, así que si el nombre es
+    # predecible un atacante planta un enlace simbólico con ese nombre **antes** y la escritura
+    # termina donde él quiera. No hace falta ganar ninguna carrera: basta llegar primero.
+    #
+    # La protección es la de la stdlib y existe desde siempre: `tempfile.mkstemp`,
+    # `tempfile.mkdtemp`, `NamedTemporaryFile` o `TemporaryDirectory` generan el nombre y lo crean
+    # con `O_EXCL`, que falla si ya existe. `O_NOFOLLOW` también sirve para no seguir el enlace.
+    #
+    # El arreglo de upstream en esta sub-forma **reemplaza la línea**: el nombre fijo se va. Por
+    # eso es una sub-forma que un patrón puede medir.
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: open($RUTA, ...)
+                  - pattern: os.open($RUTA, ...)
+                  - pattern: os.mkdir($RUTA, ...)
+                  - pattern: os.makedirs($RUTA, ...)
+                  - pattern: Path($RUTA).open(...)
+                  - pattern: Path($RUTA).write_text(...)
+                  - pattern: Path($RUTA).write_bytes(...)
+                  - pattern: os.path.join($RUTA, ...)
+              - metavariable-regex:
+                  metavariable: $RUTA
+                  regex: '^["''](/tmp/|/var/tmp/|/dev/shm/)'
+          # `"/tmp/" + algo` y `f"/tmp/{algo}"` son el mismo nombre predecible con una parte
+          # variable: el directorio sigue siendo compartido y el prefijo sigue siendo adivinable.
+          - patterns:
+              - pattern: $RUTA + $X
+              - metavariable-regex:
+                  metavariable: $RUTA
+                  regex: '^["''](/tmp/|/var/tmp/|/dev/shm/)'
+          # El directorio temporal pedido a la stdlib, con una hoja literal: mismo problema.
+          - pattern: os.path.join(tempfile.gettempdir(), "...")
+          - pattern: os.path.join(tempfile.gettempdir(), "...", ...)
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... tempfile.mkstemp(...) ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... tempfile.mkdtemp(...) ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... tempfile.NamedTemporaryFile(...) ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... tempfile.TemporaryDirectory(...) ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... os.O_NOFOLLOW ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... os.O_EXCL ...>
+            ...
+  - id: py-chequeo-de-enlace-y-uso-separados
+    languages: [python]
+    severity: WARNING
+    message: Se comprueba que la ruta no sea un enlace y después se abre por ruta; entre las dos cosas se puede cambiar
+    metadata: {cwe: ["CWE-59: Link Following"], confidence: LOW}
+    # ⚠️ SIN MEDIR, no refutada. Sobre los 12 pares de `corpus/symlink/cases/dev` **no disparó ni
+    # una vez**, y estaba predicho antes de medir: exige una comprobación `os.path.islink`
+    # explícita, y los 2 casos de falta de `O_NOFOLLOW` del corpus no la tienen. Tampoco agregó
+    # nada en los 106 casos de `real_llm/cases/dev`. No hay evidencia a favor ni en contra, y su
+    # costo medido es cero. Ver `results/reglas/medicion_symlink_subformas.md`.
+    # El TOCTOU de CWE-59, literal: `os.path.islink(p)` responde sobre el estado del filesystem en
+    # ese instante, y `open(p)` vuelve a resolver la ruta desde cero. Entre las dos llamadas el
+    # dueño del directorio puede reemplazar el archivo por un enlace. La comprobación no ata nada:
+    # lo que hay que atar es la apertura.
+    #
+    # La protección es atómica y está en la stdlib: `os.open(p, flags | os.O_NOFOLLOW)` falla si la
+    # ruta es un enlace, y después `os.fstat` sobre el descriptor habla del archivo que se abrió y
+    # no de la ruta. Con `O_NOFOLLOW` la comprobación previa sobra.
+    #
+    # La regla **exige la comprobación** para disparar, y eso es lo que la mantiene angosta: no
+    # marca cualquier `open`, marca el par comprobación-y-uso sobre la misma ruta. Y el arreglo de
+    # upstream cambia la apertura en el mismo lugar, así que la mitad parcheada se calla.
+    patterns:
+      - pattern-either:
+          - pattern: open($P, ...)
+          - pattern: os.open($P, ...)
+          - pattern: Path($P).open(...)
+      - pattern-inside: |
+          def $F(...):
+            ...
+            <... os.path.islink($P) ...>
+            ...
+      - pattern-not: os.open($P, ..., os.O_NOFOLLOW, ...)
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... os.O_NOFOLLOW ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... os.lstat($P) ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... os.fstat(...) ...>
+            ...
+  - id: py-zipslip-miembro-a-ruta
+    languages: [python]
+    severity: ERROR
+    message: El nombre de un miembro del comprimido llega a una ruta de archivo sin contención
+    metadata: {cwe: ["CWE-22: Path Traversal"], confidence: LOW}
+    mode: taint
+    # ⚠️ MEDIDA Y NO PASÓ. Sobre los 16 pares de `corpus/zipslip/cases/dev`, contra el criterio
+    # fijado antes en `corpus/zipslip/criterio.md`:
+    #
+    #   recall de pares        13/16 sin la regla  ->  13/16 con la regla   (+0; la vara era +2)
+    #   mitades parcheadas     8 hallazgos en 5 pares             (la vara era ≤ 1, predicho)
+    #   ruido en real_llm/dev  0 hallazgos en 106 casos                          (la vara, cero)
+    #   mecanismo              11 de 11 en código de extracción                        (cumple)
+    #
+    # La causa es estructural y está medida: **el arreglo canónico del zip-slip vive en una función
+    # aparte** —`_is_within_directory` en gdown y luigi, `is_within_directory` en pyLoad,
+    # `target_filename` en django— porque hay que validar cada miembro. Las exclusiones de
+    # contención de abajo son `pattern-not-inside` sobre un `def`: miran dentro de la misma
+    # función, así que por construcción no pueden ver el arreglo. 7 de los 8 hallazgos en mitades
+    # parcheadas son eso.
+    #
+    # NO se ajusta mirando esos casos: bastaría excluir las funciones que llaman a algo llamado
+    # `*within*` o `safe_*` para que el número subiera, y eso sería ajustar a los nombres de seis
+    # casos. Números completos y qué habría que hacer en su lugar:
+    # `results/zipslip/medicion_dev.md`.
+    # Zip Slip, escrito desde la definición: en la extracción de un comprimido el valor
+    # peligroso **no es el argumento de ruta** —que casi siempre es un directorio constante que
+    # elige el programa— sino el **nombre del miembro**, que viene adentro del archivo y lo
+    # eligió quien lo armó. Un miembro llamado `../../etc/cron.d/x` o `/etc/passwd` escribe
+    # afuera del destino.
+    #
+    # Por qué es una regla aparte de `py-archive-extract-unvalidated` (D-034): aquella mira la
+    # llamada `extractall`/`extract`, que es la extracción en un paso. Esta mira la extracción
+    # **a mano**, que es la forma que aquella no puede ver: recorrer `namelist()`/`getmembers()`,
+    # armar la ruta de destino con el nombre del miembro y escribir. En el diagnóstico de los 24
+    # bugs reales que el motor pierde, 8 son de esta clase.
+    #
+    # Por qué en modo taint y no por patrón: entre el listado del comprimido y la escritura suele
+    # haber variables intermedias, y el patrón las pierde. Las fuentes son **solo** APIs de
+    # comprimidos, así que el dato no puede entrar de ningún otro lado: eso es lo que la mantiene
+    # angosta y la distingue de las reglas de ruta genéricas.
+    #
+    # Lo que la calla, y es la mitad de la regla:
+    #   * `os.path.basename` y `Path(...).name`, que es el arreglo canónico (aplanar el nombre);
+    #   * cualquiera de las formas de contención que el proyecto ya reconoce, la misma lista que
+    #     usan `py-path-join-sin-contencion` y `py-sumidero-de-archivo-sin-contencion`.
+    #
+    # Lo que NO cubre, dicho acá para que nadie lo descubra midiendo: iterar el objeto tarfile
+    # directo (`for m in tf:`) no se puede distinguir de iterar cualquier otra cosa sin saber el
+    # tipo, así que esa forma se pierde.
+    pattern-sources:
+      - pattern: $Z.namelist()
+      - pattern: $Z.infolist()
+      - pattern: $Z.filelist
+      - pattern: $T.getmembers()
+      - pattern: $T.getnames()
+      - pattern: $T.getmember(...)
+      - pattern: $T.next()
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: os.path.basename(...)
+          - pattern: posixpath.basename(...)
+          - pattern: ntpath.basename(...)
+          - pattern: Path($X).name
+          - pattern: pathlib.Path($X).name
+          - pattern: secure_filename(...)
+          - pattern: werkzeug.utils.secure_filename(...)
+          # Un contador no es una ruta: `len(zf.namelist()) / 2` no es composición de rutas.
+          # Es la lección de D-037 aplicada antes de medir, no después.
+          - pattern: len(...)
+          - pattern: int(...)
+          - pattern: float(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: os.path.join(...)
+              - pattern: posixpath.join(...)
+              - pattern: ntpath.join(...)
+              - pattern: open(...)
+              - pattern: os.makedirs(...)
+              - pattern: os.mkdir(...)
+              - pattern: os.rename(...)
+              - pattern: os.symlink(...)
+              - pattern: os.link(...)
+              - pattern: shutil.move(...)
+              - pattern: shutil.copy(...)
+              - pattern: shutil.copyfile(...)
+              - pattern: Path(...)
+              - pattern: pathlib.Path(...)
+              - pattern: $P.joinpath(...)
+              - pattern: $P / $X
+              # Metavariable PROPIA para el receptor, y no `$A`: en Semgrep las metavariables se
+              # comparten entre las cláusulas de un mismo `patterns`, así que llamarla `$A` acá
+              # ataba el receptor de `extract` al `$A` de las exclusiones de contención —
+              # `$A.startswith(...)`, `$A.is_relative_to(...)`— y pedía que la contención fuera
+              # sobre el objeto del comprimido. Nunca lo es: es sobre la ruta del miembro. O sea
+              # que para estos dos sumideros las exclusiones **no se aplicaban nunca**.
+              #
+              # Es el mismo defecto que `py-prefijo-de-ruta-sin-separador` ya tiene anotado en su
+              # comentario (D-036), y lo repetí. Lo encontró la medición de dev: la regla marcaba
+              # la mitad parcheada de changedetection.io, que contiene correctamente y en la misma
+              # función. Es un defecto contra la definición de la regla, no un ajuste a los casos.
+              - pattern: $RECEPTOR.extract(...)
+              - pattern: $RECEPTOR.extractall(...)
+          - pattern-not-inside: |
+              def $F(...):
+                ...
+                <... $A.startswith(...) ...>
+                ...
+          - pattern-not-inside: |
+              def $F(...):
+                ...
+                <... $A.is_relative_to(...) ...>
+                ...
+          - pattern-not-inside: |
+              def $F(...):
+                ...
+                <... $A.relative_to(...) ...>
+                ...
+          - pattern-not-inside: |
+              def $F(...):
+                ...
+                <... os.path.commonpath(...) ...>
+                ...
+          # `os.path.commonprefix` estaba acá, copiado de las reglas de producción, y se sacó por
+          # el mismo motivo que allá: compara caracteres y no componentes, así que no contiene.
+          # Ver `results/reglas/criterio_commonprefix.md`.
+          - pattern-not-inside: |
+              def $F(...):
+                ...
+                <... safe_join(...) ...>
+                ...
+          - pattern-not-inside: |
+              def $F(...):
+                ...
+                <... secure_filename(...) ...>
+                ...
+          - pattern-not-inside: |
+              def $F(...):
+                ...
+                <... os.path.basename(...) ...>
+                ...
+          - pattern-not-inside: |
+              def $F(...):
+                ...
+                <... Path(...).name ...>
+                ...
+          - pattern-not-inside: |
+              def $F(...):
+                ...
+                <... $A.parent == $B ...>
+                ...
+          - pattern-not-inside: |
+              def $F(...):
+                ...
+                <... $A.parent != $B ...>
+                ...
+          # El filtro seguro de la stdlib: si la extracción ya pasa por `data`, el miembro lo
+          # valida Python y no hay nada que marcar.
+          - pattern-not-inside: |
+              def $F(...):
+                ...
+                <... tarfile.data_filter(...) ...>
+                ...
+  - id: py-unpack-archive-sin-filtro
+    languages: [python]
+    severity: ERROR
+    message: shutil.unpack_archive sin filter="data"; los miembros del comprimido no se validan
+    metadata: {cwe: ["CWE-22: Path Traversal"], confidence: LOW}
+    # ⚠️ SIN MEDIR, no refutada. Sobre los 16 pares de `corpus/zipslip/cases/dev` **no disparó ni
+    # una vez**, y estaba predicho antes de medir: `shutil.unpack_archive` es una API poco usada y
+    # no aparece en esos pares. Tampoco agregó nada en los 106 casos de `real_llm/cases/dev`. O
+    # sea: no hay evidencia a favor ni en contra, y su costo medido es cero.
+    # Ver `results/zipslip/medicion_dev.md`.
+    # La tercera API de extracción de la stdlib, que ninguna regla del proyecto miraba.
+    # `shutil.unpack_archive` delega en `tarfile`/`zipfile` y hasta 3.13 extrae **sin filtro**:
+    # un miembro con ".." o con ruta absoluta escribe afuera del destino, igual que
+    # `extractall()` pelado. El parámetro `filter=` existe desde 3.12.
+    #
+    # Misma política que `py-archive-extract-unvalidated`: solo cuentan como protección los
+    # filtros que la documentación de Python declara seguros. Un `filter=` propio no alcanza.
+    patterns:
+      - pattern: shutil.unpack_archive(...)
+      - pattern-not: shutil.unpack_archive(..., filter="data")
+      - pattern-not: shutil.unpack_archive(..., filter="tar")
+      - pattern-not: shutil.unpack_archive(..., filter=tarfile.data_filter)
+      - pattern-not: shutil.unpack_archive(..., filter=tarfile.tar_filter)
+
+  # --- CWE-78 · argv que invoca un shell -------------------------------------------------
+  #
+  # Escrita desde la definición, antes de medirla, y antes de que exista el corpus clonado
+  # entero. Diagnóstico que la motivó: `results/mcp_servers/` da 0 de 5 en CWE-78, y uno de los
+  # cinco casos es `argv = ["sh", "-c", command]` pasado a un método propio del proyecto.
+  #
+  # **Por qué una lista puede ser tan peligrosa como `shell=True`.** Una lista es segura porque
+  # el sistema ejecuta el binario directamente y NO hay shell que interprete nada: `;`, `|`,
+  # `$()` y los backticks quedan como texto. Pero si el binario **es** un shell y el flag es
+  # `-c`, el elemento que sigue **es un script de shell**, así que todos esos caracteres vuelven
+  # a estar vivos. Es el mismo agujero que `shell=True` con la cara de la forma segura, y por eso
+  # ninguna regla que busque `shell=True` lo encuentra.
+  #
+  # **Mira la forma del argv, no quién lo recibe.** A propósito: en el caso que la motivó el
+  # argv no va a `subprocess` sino a `sandbox.exec(argv)`, un método del propio proyecto. Una
+  # regla anclada en `subprocess` no lo vería nunca; anclada en la lista, sí — y también lo ve
+  # cuando el argv se asigna a una variable y se usa tres líneas más abajo.
+  #
+  # **No hay sanitizador para esta forma.** `shlex.quote` protege un argumento dentro de un
+  # comando, no el comando entero: `sh -c "$(algo citado)"` sigue siendo un shell ejecutando
+  # texto. Lo correcto es no usar `-c` —pasar el programa y sus argumentos como elementos
+  # separados— o una lista blanca de comandos exactos.
+  - id: py-argv-invoca-shell
+    languages: [python]
+    severity: ERROR
+    message: Lista de argumentos que invoca un shell con -c, así que el comando no es literal
+    metadata: {cwe: ["CWE-78: OS Command Injection"], confidence: LOW}
+    pattern-either:
+      # sh -c <no literal>, con o sin elementos después
+      - patterns:
+          - pattern-either:
+              - pattern: "[$SH, $FLAG, $X]"
+              - pattern: "[$SH, $FLAG, $X, ...]"
+          - metavariable-regex:
+              metavariable: $SH
+              regex: ^['"]?(/[A-Za-z0-9_./-]*/)?(sh|bash|zsh|dash|ksh|ash|busybox)['"]?$
+          - metavariable-regex:
+              metavariable: $FLAG
+              regex: ^['"]?-[A-Za-z]*c['"]?$
+          # Si el comando es texto fijo, no lo elige nadie de afuera: no es este hallazgo.
+          - pattern-not: '[$SH, $FLAG, "..."]'
+          - pattern-not: '[$SH, $FLAG, "...", ...]'
+      # cmd /c y powershell -Command, la misma sub-forma en Windows
+      - patterns:
+          - pattern-either:
+              - pattern: "[$SH, $FLAG, $X]"
+              - pattern: "[$SH, $FLAG, $X, ...]"
+          - metavariable-regex:
+              metavariable: $SH
+              regex: ^['"]?(.*[\\/])?(cmd|cmd\.exe|powershell|powershell\.exe|pwsh)['"]?$
+          - metavariable-regex:
+              metavariable: $FLAG
+              regex: ^['"]?([/-][cC]|-Command|-EncodedCommand)['"]?$
+          - pattern-not: '[$SH, $FLAG, "..."]'
+          - pattern-not: '[$SH, $FLAG, "...", ...]'
+
+  # ---------------------------------------------------------------------------------------
+  # CWE-88 · un valor no literal que se vuelve OPCIÓN del programa que se ejecuta.
+  #
+  # Hermana de py-argv-invoca-shell y distinta: ahí hay un shell de verdad (`sh -c`) y los
+  # metacaracteres funcionan. Acá NO hay shell. El agujero es que un valor que empieza con `-`
+  # deja de ser un dato y pasa a ser una bandera, y muchas banderas leen archivos, los escriben
+  # o ejecutan algo.
+  #
+  # Es ESTRUCTURAL a propósito (decisión del usuario, results/cwe88/plan.md): reconoce sólo
+  # neutralizaciones que se ven en la línea —el separador `--` colocado ANTES del valor, o un
+  # prefijo `./`—. No acepta "llamé a algo que se llama validate_x": ésa es la debilidad que
+  # D-049 le criticó a CodeQL, y un acierto comprado así no vale.
+  #
+  # El angostamiento que la hace usable es la lista de programas: sólo aquellos cuyas banderas
+  # tocan archivos o ejecutan. Sin esa lista, "un valor no literal en un argv" es casi cualquier
+  # llamada correcta, que es justo la forma que el proyecto recomienda.
+  #
+  # MEDIDA el 2026-11-29 y NO ENTRA: results/cwe88/medicion.md. Condición 2 del criterio pedía
+  # >= 2 de 3 casos reales y dio 1 de 3. El motivo no es un bug: de los 3 casos de la clase, uno
+  # no usa lista de argv (es un f-string a un wrapper), otro arma el argv incrementalmente con el
+  # programa en una variable, y el tercero —el único que la regla ve— dispara en las DOS mitades
+  # porque su arreglo es una función validadora y esta regla no reconoce nombres, a propósito.
+  # La forma de libro de CWE-88 no es la forma real. Haría falta rastreo sobre el argv como
+  # variable, con el `--` como sanitizador por posición, y eso necesita su propio criterio.
+  # No se baja la vara: queda acá, apagada, como resultado negativo documentado.
+  - id: py-argv-valor-se-vuelve-opcion
+    languages: [python]
+    severity: WARNING
+    message: >-
+      Valor no literal en el argv de un programa que interpreta opciones, y sin separador `--`
+      antes: si empieza con `-` deja de ser un dato y pasa a ser una bandera (CWE-88)
+    metadata:
+      cwe: ["CWE-88: Argument Injection"]
+      confidence: LOW
+    patterns:
+      - pattern: "[$PROG, ..., $X, ...]"
+      # git -c core.pager=, find -exec, curl -o, wget -O, tar --to-command, rsync -e,
+      # ssh/scp -o ProxyCommand, grep -f, sed -f/-i, zip/unzip -O.
+      - metavariable-regex:
+          metavariable: $PROG
+          regex: ^['"]?(/[A-Za-z0-9_./-]*/)?(git|find|curl|wget|tar|rsync|ssh|scp|grep|sed|zip|unzip)['"]?$
+      # El valor tiene que ser no literal: si es texto fijo, no lo elige nadie de afuera.
+      - metavariable-pattern:
+          metavariable: $X
+          patterns:
+            - pattern-not: '"..."'
+            - pattern-not: 'f"./{...}"'
+            - pattern-not: '"./" + ...'
+      # La neutralización que sí se ve: un `--` en la lista, ANTES del valor.
+      - pattern-not: '[$PROG, ..., "--", ..., $X, ...]'

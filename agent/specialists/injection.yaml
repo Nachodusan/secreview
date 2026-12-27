@@ -1,0 +1,77 @@
+id: injection
+nombre: Inyección (SQL, comandos de shell, plantillas, evaluación de código)
+max_steps: 15
+entrypoints: [api_web, bot, cli, ci, generic]
+sinks:
+  - clase: sql
+    cwe: CWE-89
+    severidad: high
+    patrones:
+      - '\.(execute|executemany|executescript|raw|extra)\s*\('
+      - '\btext\s*\(\s*f?["''].*(SELECT|INSERT|UPDATE|DELETE)'
+      - '\bread_sql(_query)?\s*\('
+      - '\bmysqli?_query\s*\('
+      - '\bpg_query\s*\('
+      - '->(query|exec)\s*\(\s*["\x27$]'
+    sanitizadores: >-
+      Structural separation: parameterized query with placeholders and the values passed in a separate
+      argument (cursor.execute("... = ?", (value,)) or %s with a tuple), or an ORM query builder. Escaping
+      quotes by hand, str.replace, or "validating" with a blacklist are NOT correct for SQL. An allow-list of
+      exact values (e.g. column names from a fixed set) is correct.
+    sanitizadores_patrones: ['execute\([^,]+,\s*[\(\[]', '\?\s*["'']\s*,', 'bindparams\(']
+  - clase: shell
+    cwe: CWE-78
+    severidad: high
+    # Solo llamadas que pasan el texto por un shell. subprocess.run([...]) con lista y sin
+    # shell=True no invoca ningún shell (así lo modelan CodeQL y Semgrep): no es sumidero acá.
+    patrones:
+      - '\bos\.(system|popen)\s*\('
+      - '\bsubprocess\.(getoutput|getstatusoutput)\s*\('
+      - '\bsubprocess\.(run|call|check_call|check_output|Popen)\s*\((?:(?!\n\s*\n)[\s\S]){0,400}?shell\s*=\s*True'
+      - '\bcommands\.getoutput\s*\('
+      - '\b(child_process\.)?execSync\s*\('
+      - '\bchild_process\.exec\s*\('
+      - '\b(shell_exec|passthru|proc_open|popen)\s*\('
+      - '\b(system|exec)\s*\(\s*\$'
+      - '`[^`]*\$'
+    sanitizadores: >-
+      shlex.quote() applied to EACH user-controlled piece of the shell string, or an allow-list of exact
+      values, or rewriting the call as a list of arguments without shell=True. Escaping or removing quotes
+      (str.replace("'", ...)) does NOT protect a shell command: ; | & $() and backticks still work.
+      html.escape and URL encoding do not protect a shell either.
+    sanitizadores_patrones: ['shlex\.quote\(', 'pipes\.quote\(', '(?i)allow.?list|whitelist', '\bin\s+\{', '\bin\s+\(']
+  - clase: template
+    cwe: CWE-1336
+    severidad: high
+    patrones:
+      - '\brender_template_string\s*\('
+      - '\b(jinja2\.)?Template\s*\('
+      - '\.from_string\s*\('
+      - '\bEnvironment\s*\('
+    sanitizadores: >-
+      The user value must be passed as a template VARIABLE (render_template("x.html", name=value)), never
+      as the template text. A SandboxedEnvironment reduces impact but user-controlled template text is still
+      a finding (lower severity).
+    sanitizadores_patrones: ['SandboxedEnvironment']
+  - clase: code_eval
+    cwe: CWE-94
+    severidad: high
+    patrones:
+      - '(?<![\w.])eval\s*\('
+      - '(?<![\w.])exec\s*\('
+      - '\beval_js\s*\('
+      - '\bjs2py\b'
+      - '\bcompile\s*\(.*["'']exec["'']'
+      - '\bnew\s+Function\s*\('
+      - '\bcreate_function\s*\('
+      - '\bassert\s*\(\s*\$'
+    sanitizadores: >-
+      There is no sanitizer that makes evaluating attacker-controlled code safe. Only a strict allow-list or
+      parsing the value as data (ast.literal_eval, json.loads, int()) instead of evaluating it is correct.
+    sanitizadores_patrones: ['literal_eval\(']
+prompt: |
+  You specialize in INJECTION: SQL injection, OS command injection, server-side template injection and
+  evaluation of attacker-controlled code (eval/exec/js evaluation).
+  For each sink, decide what an attacker controls in the string that the sink INTERPRETS. Data passed as
+  a separate parameter (SQL placeholders, argument lists without a shell, template variables) is not
+  interpreted and is safe for that sink.

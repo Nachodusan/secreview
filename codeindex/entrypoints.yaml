@@ -1,0 +1,234 @@
+# Perfiles de puntos de entrada: de dónde entra el dato que no controlás.
+#
+# Cada perfil define, por lenguaje, tipos de entrada con una lista de patrones:
+#   - attribute: "a.b"   acceso a atributo/propiedad cuyo nombre con puntos TERMINA en a.b
+#                        (request.args matchea flask.request.args y self.request.args)
+#   - call: "a.b"        llamada cuya función, con puntos, termina en a.b (input, os.getenv)
+#   - route_param: true  (Python) parámetros de funciones decoradas con @x.route / @x.get /
+#                        @x.post... cuyo nombre aparece como <var> o {var} en la ruta
+#   - text: "..."        búsqueda literal en archivos no de código (ver `files`)
+# `javascript` se usa también para TypeScript si no hay sección `typescript`.
+#
+# Para agregar un perfil: copiá uno, cambiale el nombre y los patrones. Se puede poner un
+# archivo con perfiles propios en <repo>/.secreview/entrypoints.yaml o pasarlo con
+# --entrypoints; los perfiles con el mismo nombre reemplazan a estos.
+
+profiles:
+  api_web:
+    descripcion: API web (Flask, Django, FastAPI/Starlette, Express)
+    python:
+      request_body:
+        - attribute: request.json
+        - attribute: request.form
+        - attribute: request.data
+        - attribute: request.files
+        - attribute: request.values
+        - attribute: request.POST
+        - attribute: request.FILES
+        - attribute: request.body
+        - call: request.get_json
+        - call: request.json
+        - call: request.form
+        - call: request.body
+      query_params:
+        - attribute: request.args
+        - attribute: request.GET
+        - attribute: request.query_params
+        - attribute: request.query_string
+      path_params:
+        - route_param: true
+        - attribute: request.path_params
+        - attribute: request.view_args
+      headers:
+        - attribute: request.headers
+        - attribute: request.META
+        - attribute: request.environ
+      cookies:
+        - attribute: request.cookies
+        - attribute: request.COOKIES
+    javascript:
+      request_body:
+        - attribute: req.body
+        - attribute: request.body
+        - attribute: req.files
+        - attribute: req.file
+      query_params:
+        - attribute: req.query
+        - attribute: request.query
+        - attribute: ctx.query
+      path_params:
+        - attribute: req.params
+        - attribute: request.params
+        - attribute: ctx.params
+      headers:
+        - attribute: req.headers
+        - call: req.get
+        - call: req.header
+      cookies:
+        - attribute: req.cookies
+        - attribute: req.signedCookies
+
+  bot:
+    descripcion: Bots de chat (python-telegram-bot, aiogram, discord.py, discord.js)
+    python:
+      message_text:
+        - attribute: message.text
+        - attribute: message.caption
+        - attribute: message.content
+        - attribute: callback_query.data
+        - attribute: context.args
+      username:
+        - attribute: effective_user.username
+        - attribute: from_user.username
+        - attribute: author.name
+        - attribute: author.display_name
+        - attribute: effective_user.first_name
+      uploaded_files:
+        - attribute: message.document
+        - attribute: message.photo
+        - attribute: message.attachments
+        - call: get_file
+    javascript:
+      message_text:
+        - attribute: message.content
+        - attribute: message.text
+        - attribute: ctx.message.text
+      username:
+        - attribute: author.username
+        - attribute: from.username
+      uploaded_files:
+        - attribute: message.attachments
+        - attribute: message.document
+
+  ci:
+    descripcion: CI de GitHub Actions (datos del PR que controla quien lo abre)
+    files: [".github/workflows/*.yml", ".github/workflows/*.yaml"]
+    text:
+      pr_title:
+        - "github.event.pull_request.title"
+        - "github.event.issue.title"
+      pr_body:
+        - "github.event.pull_request.body"
+        - "github.event.issue.body"
+      branch_name:
+        - "github.head_ref"
+        - "github.event.pull_request.head.ref"
+        - "github.event.pull_request.head.label"
+      comment_body:
+        - "github.event.comment.body"
+        - "github.event.review.body"
+        - "github.event.review_comment.body"
+      commit_message:
+        - "github.event.head_commit.message"
+        - "github.event.commits"
+    python:
+      event_payload:
+        - call: os.environ.get
+        - attribute: os.environ
+        - call: os.getenv
+
+  cli:
+    descripcion: Herramientas de línea de comandos
+    python:
+      argv:
+        - attribute: sys.argv
+        - call: parse_args
+        - call: parse_known_args
+      stdin:
+        - attribute: sys.stdin
+        - call: input
+      env:
+        - attribute: os.environ
+        - call: os.getenv
+        - call: os.environ.get
+    javascript:
+      argv:
+        - attribute: process.argv
+      stdin:
+        - attribute: process.stdin
+      env:
+        - attribute: process.env
+
+  frontend:
+    descripcion: Navegador (lo que controla quien visita la página, o quien le manda un enlace)
+    javascript:
+      url:
+        - attribute: location.hash
+        - attribute: location.search
+        - attribute: location.href
+        - attribute: location.pathname
+        - attribute: window.location
+        - attribute: document.location
+        - attribute: document.URL
+        - call: URLSearchParams
+        - call: searchParams.get
+      referrer:
+        - attribute: document.referrer
+        - attribute: window.name
+      almacenamiento_del_navegador:
+        - call: localStorage.getItem
+        - call: sessionStorage.getItem
+        - attribute: document.cookie
+        - call: JSON.parse
+      mensajes:
+        - attribute: event.data
+        - attribute: e.data
+        - attribute: ev.data
+      lo_que_escribe_la_persona:
+        - attribute: input.value
+        - attribute: target.value
+        - attribute: el.value
+        - attribute: e.target.value
+        - attribute: form.value
+        - call: getAttribute
+        - attribute: dataset.value
+
+  php_web:
+    descripcion: "Peticiones HTTP que llegan a PHP (no hay parser de PHP: se buscan por texto)"
+    files: ["*.php"]
+    text:
+      request_body:
+        - "php://input"
+        - "$_POST"
+        - "$HTTP_RAW_POST_DATA"
+      query_params:
+        - "$_GET"
+        - "$_REQUEST"
+      archivos_subidos:
+        - "$_FILES"
+      cookies:
+        - "$_COOKIE"
+      headers:
+        - "$_SERVER['HTTP_"
+        - '$_SERVER["HTTP_'
+        - "getallheaders("
+        - "apache_request_headers("
+
+  generic:
+    descripcion: Datos de terceros que igual son no confiables (archivos, APIs externas)
+    python:
+      file_read:
+        - call: open
+        - call: read_text
+        - call: read_bytes
+        - call: json.load
+        - call: yaml.load
+        - call: pickle.load
+      third_party_api:
+        - call: requests.get
+        - call: requests.post
+        - call: requests.request
+        - call: httpx.get
+        - call: httpx.post
+        - call: urlopen
+        - call: session.get
+    javascript:
+      file_read:
+        - call: fs.readFile
+        - call: fs.readFileSync
+        - call: readFile
+      third_party_api:
+        - call: fetch
+        - call: axios.get
+        - call: axios.post
+        - call: http.get

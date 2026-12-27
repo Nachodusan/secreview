@@ -1,0 +1,225 @@
+# Reglas EXPERIMENTALES de JavaScript/TypeScript: escritas, apagadas, sin holdout pasado.
+#
+# Mismo cajón y mismas reglas de entrada y salida que `python.yaml` de este directorio: NO entran
+# en el conjunto `all`; se prenden a mano con `--rule-set experimental`.
+
+rules:
+  - id: js-alias-promisify-exec-desde-argumento
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Un argumento de la función llega a un alias de `exec` armado con promisify, que pasa el texto por un shell
+    metadata: {cwe: ["CWE-78: OS Command Injection"], confidence: LOW, source_kind: api_arg}
+    # CWE-78 por un sumidero que el motor no conocía: `const execAsync = promisify(exec)` y
+    # después `execAsync(...)`. La regla de producción `classic-js-api-arg-to-cmd` lista
+    # `exec(...)` por su nombre; el alias no es ninguno de sus sumideros.
+    #
+    # De dónde sale: del diagnóstico A1b (D-065). En 3 de los 4 casos de inyección de comandos
+    # en TypeScript que el motor no veía, cambiar SÓLO el alias por el nombre directo hacía que
+    # la regla de producción marcara la línea etiquetada. Esos 4 casos son de DISEÑO: no validan
+    # nada. La validación es un conjunto ciego sorteado después de commitear esta regla; el
+    # criterio está en `results/ts_inyeccion/criterio_arreglo.md`.
+    #
+    # Tres decisiones de diseño, fijadas en el criterio antes de escribir esto:
+    #
+    #   1. SÓLO el alias de `exec`. `exec` pasa la cadena por un shell; `execFile(prog, [args])`
+    #      no. Un `promisify(execFile)` queda callado a propósito: el arreglo canónico de esta
+    #      clase es justamente pasar de `exec` a `execFile`, y una regla que marcara los dos no
+    #      distinguiría el código arreglado del vulnerable (el eje de D-051 y D-057).
+    #   2. Las MISMAS fuentes que la regla de producción, sin ensanchar. Hay un test que exige
+    #      que la lista de nombres sea idéntica: si la de producción cambia, ésta la sigue.
+    #   3. No toca ninguna regla de producción.
+    #
+    # El alias se reconoce por su DEFINICIÓN en el mismo archivo, no por su nombre: una función
+    # que se llame `execAsync` y venga de otro lado no dispara.
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: 'function $F(..., $P, ...) { ... }'
+              - pattern-inside: 'async function $F(..., $P, ...) { ... }'
+              - pattern-inside: 'class $C { ... $F(..., $P, ...) { ... } ... }'
+              - pattern-inside: 'class $C { ... async $F(..., $P, ...) { ... } ... }'
+              - pattern-inside: '($P, ...) => { ... }'
+          - metavariable-regex:
+              metavariable: $P
+              regex: '(?i)^(path|paths|file|files|filename|file_name|filepath|file_path|fname|dir|dirname|directory|folder|root|root_path|local_path|dst|dst_path|dest|destination|src|source|archive|url|urls|uri|link|href|endpoint|base_url|api_base|api_url|resource|image_url|image_source|code|command|cmd|script|expr|expression|formula|template|query|statement|serialized|payload|blob|module|module_name|module_path|cls_name|class_name|key|keys|name|field_type|type_str|item|value|data)$'
+          - focus-metavariable: $P
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  const $ALIAS = promisify(exec);
+                  ...
+              - pattern-inside: |
+                  let $ALIAS = promisify(exec);
+                  ...
+              - pattern-inside: |
+                  var $ALIAS = promisify(exec);
+                  ...
+              - pattern-inside: |
+                  const $ALIAS = $U.promisify(exec);
+                  ...
+              - pattern-inside: |
+                  let $ALIAS = $U.promisify(exec);
+                  ...
+              - pattern-inside: |
+                  var $ALIAS = $U.promisify(exec);
+                  ...
+              - pattern-inside: |
+                  const $ALIAS = promisify($CP.exec);
+                  ...
+              - pattern-inside: |
+                  let $ALIAS = promisify($CP.exec);
+                  ...
+              - pattern-inside: |
+                  var $ALIAS = promisify($CP.exec);
+                  ...
+              - pattern-inside: |
+                  const $ALIAS = $U.promisify($CP.exec);
+                  ...
+              - pattern-inside: |
+                  let $ALIAS = $U.promisify($CP.exec);
+                  ...
+              - pattern-inside: |
+                  var $ALIAS = $U.promisify($CP.exec);
+                  ...
+          - pattern: $ALIAS(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: path.basename(...)
+          - pattern: parseInt(...)
+          - pattern: Number(...)
+
+  - id: js-parametro-a-sumidero-de-shell
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Un parámetro de la función llega a `exec`/`execSync`, que pasan el texto por un shell
+    metadata: {cwe: ["CWE-78: OS Command Injection"], confidence: LOW, source_kind: api_arg}
+    # CWE-78 con la fuente ensanchada y el sumidero angostado. Criterio en
+    # `results/ts_inyeccion/criterio_fuente.md`, escrito antes que esta regla.
+    #
+    # De dónde sale: de D-065 y D-066. Entre los casos de inyección con shell en JS/TS que el motor
+    # no ve, la causa que más se repite es que el dato entra por un parámetro cuyo nombre no está
+    # en la lista de ~70 que acepta la regla de producción (`input`, `username`, `port`), o que
+    # llega desestructurado (`async ({ port }) =>`).
+    #
+    # Las decisiones, fijadas en el criterio:
+    #
+    #   1. NINGÚN nombre: cualquier parámetro de función, método o flecha, incluidos los
+    #      desestructurados. No entra `this.config` ni el estado del módulo: no son parámetros.
+    #   2. SÓLO sumideros de shell: `exec`, `execSync` y los alias `promisify(exec)`. No
+    #      `execFile`, `spawn` ni `execa`: sin shell es inyección de argumentos, otra clase (D-057).
+    #      Angostar el sumidero es lo que paga ensanchar la fuente.
+    #   3. El sumidero tiene que ser el de `child_process`, reconocido por su import o su require.
+    #      Sin esto, `regex.exec(texto)` —que está en toda base de código de JavaScript— dispararía
+    #      con cualquier parámetro. Hay tests de silencio para `regex.exec`, `db.exec` y un `exec`
+    #      definido en el mismo archivo.
+    #
+    # Lo que NO ve, medido: un parámetro desestructurado con el tipo de objeto escrito en línea
+    # (`({ rama }: { rama: string }) =>`) o con valor por defecto. Con un alias de tipo, o sin
+    # tipo, sí. Hay dos tests `xfail` estrictos que avisan si eso cambia.
+    #
+    # Lo que NO distingue, y el criterio lo mide: una guarda puesta antes del `exec` (el límite de
+    # D-051). Los saneadores reconocidos son los mismos tres de la regla de producción.
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: 'function $F(..., $P, ...) { ... }'
+              - pattern-inside: 'function (..., $P, ...) { ... }'
+              - pattern-inside: 'class $C { ... $F(..., $P, ...) { ... } ... }'
+              - pattern-inside: '(..., $P, ...) => { ... }'
+              - pattern-inside: '(..., $P, ...) => $CUERPO'
+              - pattern-inside: 'function $F(..., {..., $P, ...}, ...) { ... }'
+              - pattern-inside: 'function (..., {..., $P, ...}, ...) { ... }'
+              - pattern-inside: 'class $C { ... $F(..., {..., $P, ...}, ...) { ... } ... }'
+              - pattern-inside: '(..., {..., $P, ...}, ...) => { ... }'
+              - pattern-inside: '(..., {..., $P, ...}, ...) => $CUERPO'
+          - focus-metavariable: $P
+    pattern-sinks:
+      - pattern-either:
+          # `import { exec } from "child_process"`, `const cp = require("child_process")` y demás:
+          # Semgrep resuelve el nombre al módulo, así que este patrón no matchea un `.exec` ajeno.
+          - pattern: child_process.exec(...)
+          - pattern: child_process.execSync(...)
+          # Las formas que esa resolución no cubre: el prefijo `node:` y `require(...).exec`.
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      import { ..., $E, ... } from "node:child_process";
+                      ...
+                  - pattern-inside: |
+                      const { ..., $E, ... } = require("node:child_process");
+                      ...
+                  - pattern-inside: |
+                      const $E = require("child_process").$E;
+                      ...
+                  - pattern-inside: |
+                      const $E = require("node:child_process").$E;
+                      ...
+              - metavariable-regex:
+                  metavariable: $E
+                  regex: ^(exec|execSync)$
+              - pattern: $E(...)
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      import $CP from "child_process";
+                      ...
+                  - pattern-inside: |
+                      import $CP from "node:child_process";
+                      ...
+                  - pattern-inside: |
+                      import * as $CP from "node:child_process";
+                      ...
+                  - pattern-inside: |
+                      const $CP = require("node:child_process");
+                      ...
+              - pattern-either:
+                  - pattern: $CP.exec(...)
+                  - pattern: $CP.execSync(...)
+          # El alias de A1c: `const execAsync = promisify(exec)`.
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      const $ALIAS = promisify(exec);
+                      ...
+                  - pattern-inside: |
+                      let $ALIAS = promisify(exec);
+                      ...
+                  - pattern-inside: |
+                      var $ALIAS = promisify(exec);
+                      ...
+                  - pattern-inside: |
+                      const $ALIAS = $U.promisify(exec);
+                      ...
+                  - pattern-inside: |
+                      let $ALIAS = $U.promisify(exec);
+                      ...
+                  - pattern-inside: |
+                      var $ALIAS = $U.promisify(exec);
+                      ...
+                  - pattern-inside: |
+                      const $ALIAS = promisify($CPX.exec);
+                      ...
+                  - pattern-inside: |
+                      let $ALIAS = promisify($CPX.exec);
+                      ...
+                  - pattern-inside: |
+                      var $ALIAS = promisify($CPX.exec);
+                      ...
+                  - pattern-inside: |
+                      const $ALIAS = $U.promisify($CPX.exec);
+                      ...
+                  - pattern-inside: |
+                      let $ALIAS = $U.promisify($CPX.exec);
+                      ...
+                  - pattern-inside: |
+                      var $ALIAS = $U.promisify($CPX.exec);
+                      ...
+              - pattern: $ALIAS(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: path.basename(...)
+          - pattern: parseInt(...)
+          - pattern: Number(...)

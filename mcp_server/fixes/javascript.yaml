@@ -1,0 +1,10 @@
+arreglos:
+  - id: innerhtml-a-textcontent
+    cwe: [CWE-79]
+    lenguajes: [javascript, typescript]
+    buscar: '\.innerHTML(\s*)=(\s*)'
+    reemplazar: '.textContent\1=\2'
+    porque: >-
+      innerHTML interpreta lo que se le asigna como HTML, así que un string con <img onerror=...>
+      ejecuta código. textContent lo escribe como texto.
+    cambia_comportamiento: true

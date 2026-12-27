@@ -1,0 +1,32 @@
+# Los parámetros de una tool de un servidor MCP vienen de un cliente que el servidor no controla.
+# Eso es una entrada remota, igual que el query string de un handler HTTP.
+#
+# Formato: el de 3 columnas (`type, path, kind`) que usa esta versión de `codeql/python-all`.
+# Con el viejo de 9 la corrida falla entera.
+#
+# `Parameter[0..9]`: MaD no tiene comodín para parámetros, acepta rangos y listas. Diez alcanza
+# para cualquier tool razonable, y una tool con más **no se ignora en silencio**: la query emite
+# una fila `fuera_del_tope` y el pase deja esos hallazgos con `completo=false`.
+extensions:
+  - addsTo:
+      pack: codeql/python-all
+      extensible: typeModel
+    data:
+      # el SDK oficial y el paquete suelto exponen la misma clase
+      - ['fastmcp.FastMCP', 'fastmcp', 'Member[FastMCP].ReturnValue']
+      - ['fastmcp.FastMCP', 'mcp.server.fastmcp', 'Member[FastMCP].ReturnValue']
+
+  - addsTo:
+      pack: codeql/python-all
+      extensible: sourceModel
+    data:
+      # @mcp.tool()  -> el decorador es el RESULTADO de llamar a tool
+      - ['fastmcp.FastMCP', 'Member[tool].ReturnValue.Argument[0].Parameter[0..9]', 'remote']
+      # @mcp.tool    -> la función es el argumento de tool
+      - ['fastmcp.FastMCP', 'Member[tool].Argument[0].Parameter[0..9]', 'remote']
+
+  - addsTo:
+      pack: secreview/rastreo-python
+      extensible: secreviewModo
+    data:
+      - ["mcp"]

@@ -1,0 +1,134 @@
+# Reglas locales de Semgrep para JavaScript/TypeScript. Objetivo: RECALL alto, precisión
+# baja a propósito. El triaje con el modelo local decide después qué es explotable.
+rules:
+  - id: js-path-from-request
+    languages: [js, ts]
+    severity: ERROR
+    message: Ruta de archivo construida con un valor de la petición HTTP
+    metadata: {cwe: ["CWE-22: Path Traversal"], confidence: MEDIUM}
+    mode: taint
+    pattern-sources:
+      - pattern: $REQ.url
+      - pattern: $REQ.query
+      - pattern: $REQ.params
+      - pattern: $REQ.body
+      - pattern: $REQ.path
+    pattern-sinks:
+      - pattern: path.join(...)
+      - pattern: path.resolve(...)
+      - pattern: fs.readFile(...)
+      - pattern: fs.readFileSync(...)
+      - pattern: fs.createReadStream(...)
+      - pattern: res.sendFile(...)
+    pattern-sanitizers:
+      - pattern: path.basename(...)
+
+  - id: js-fs-read-nonliteral
+    languages: [js, ts]
+    severity: WARNING
+    message: Lectura de archivo con una ruta que no es literal
+    metadata: {cwe: ["CWE-22: Path Traversal"], confidence: LOW}
+    patterns:
+      - pattern-either:
+          - pattern: fs.readFile($P, ...)
+          - pattern: fs.readFileSync($P, ...)
+          - pattern: fs.createReadStream($P, ...)
+          - pattern: res.sendFile($P, ...)
+      - pattern-not: fs.readFile("...", ...)
+      - pattern-not: fs.readFileSync("...", ...)
+      - pattern-not: fs.createReadStream("...", ...)
+      - pattern-not: res.sendFile("...", ...)
+
+  - id: js-dom-innerhtml
+    languages: [js, ts]
+    severity: WARNING
+    message: HTML construido por concatenación y asignado al DOM
+    metadata: {cwe: ["CWE-79: Cross-site Scripting"], confidence: LOW}
+    patterns:
+      - pattern-either:
+          - pattern: $EL.innerHTML = $A + $B
+          - pattern: $EL.outerHTML = $A + $B
+          - pattern: $EL.innerHTML = `...`
+          - pattern: $EL.insertAdjacentHTML($POS, $A + $B)
+          - pattern: document.write($A + $B)
+      - pattern-not: $EL.innerHTML = "..."
+
+  - id: js-dom-xss-from-url
+    languages: [js, ts]
+    severity: ERROR
+    message: Valor tomado de la URL o del almacenamiento del navegador que termina en el DOM
+    metadata: {cwe: ["CWE-79: DOM XSS"], confidence: MEDIUM}
+    mode: taint
+    pattern-sources:
+      - pattern: location.hash
+      - pattern: location.search
+      - pattern: location.href
+      - pattern: document.referrer
+      - pattern: window.name
+      - pattern: localStorage.getItem(...)
+      - pattern: sessionStorage.getItem(...)
+      - pattern: $E.data
+    pattern-sinks:
+      - pattern: $EL.innerHTML = $X
+      - pattern: $EL.outerHTML = $X
+      - pattern: $EL.insertAdjacentHTML(...)
+      - pattern: document.write(...)
+      - pattern: eval(...)
+      - pattern: new Function(...)
+      - pattern: $EL.href = $X
+      - pattern: location.href = $X
+    pattern-sanitizers:
+      - pattern: DOMPurify.sanitize(...)
+      - pattern: encodeURIComponent(...)
+      - pattern: Number(...)
+      - pattern: parseInt(...)
+
+  - id: js-eval-dinamico
+    languages: [js, ts]
+    severity: ERROR
+    message: Evaluación de código en tiempo de ejecución
+    metadata: {cwe: ["CWE-95: Eval Injection"], confidence: MEDIUM}
+    patterns:
+      - pattern-either:
+          - pattern: eval($X)
+          - pattern: new Function($X)
+          - pattern: setTimeout("...", ...)
+          - pattern: setInterval("...", ...)
+      - pattern-not: eval("...")
+
+  - id: js-cors-abierto
+    languages: [js, ts]
+    severity: WARNING
+    message: CORS abierto a cualquier origen
+    metadata: {cwe: ["CWE-942: Permissive Cross-domain Policy"], confidence: HIGH}
+    pattern-either:
+      - pattern: $RES.setHeader("Access-Control-Allow-Origin", "*")
+      - pattern: $RES.header("Access-Control-Allow-Origin", "*")
+      - pattern: |
+          {..., "Access-Control-Allow-Origin": "*", ...}
+
+  - id: js-precio-del-cliente
+    languages: [js, ts]
+    severity: ERROR
+    message: Precio o monto tomado del cuerpo de la petición para armar el cobro
+    metadata: {cwe: ["CWE-602: Client-Side Enforcement of Server-Side Security"], confidence: LOW}
+    patterns:
+      - pattern-either:
+          - pattern: '{..., unit_price: $X, ...}'
+          - pattern: '{..., unitPrice: $X, ...}'
+          - pattern: '{..., amount: $X, ...}'
+          - pattern: '{..., price: $X, ...}'
+          - pattern: '{..., total: $X, ...}'
+          - pattern: '{..., transaction_amount: $X, ...}'
+      - metavariable-regex:
+          metavariable: $X
+          regex: '(?!^[0-9.]+$).*'
+
+  - id: js-respuesta-de-api-al-cliente
+    languages: [js, ts]
+    severity: WARNING
+    message: La respuesta cruda de un servicio externo se devuelve al cliente
+    metadata: {cwe: ["CWE-209: Information Exposure Through an Error Message"], confidence: LOW}
+    pattern-either:
+      - pattern: '{..., mp: $X, ...}'
+      - pattern: '{..., error: $E.message, ...}'

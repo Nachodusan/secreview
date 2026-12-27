@@ -1,0 +1,441 @@
+# Reglas locales de Semgrep para Python. Objetivo: RECALL alto, precisión baja a propósito.
+# El triaje con el modelo local decide después qué es explotable (modo híbrido de la fase 4).
+rules:
+  - id: py-sql-dynamic-query
+    languages: [python]
+    severity: ERROR
+    message: Consulta SQL construida con un string dinámico
+    metadata: {cwe: ["CWE-89: SQL Injection"], confidence: LOW}
+    patterns:
+      - pattern-either:
+          - pattern: $C.$EXEC($A + $B, ...)
+          - pattern: $C.$EXEC(f"...", ...)
+          - pattern: $C.$EXEC($S % $V, ...)
+          - pattern: $C.$EXEC($S.format(...), ...)
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      $Q = $A + $B
+                      ...
+                  - pattern-inside: |
+                      $Q = f"..."
+                      ...
+                  - pattern-inside: |
+                      $Q = $S % $V
+                      ...
+              - pattern: $C.$EXEC($Q, ...)
+      - metavariable-regex:
+          metavariable: $EXEC
+          regex: ^(execute|executemany|executescript|raw|mogrify|read_sql|read_sql_query)$
+  - id: py-sql-dynamic-query-method
+    languages: [python]
+    severity: ERROR
+    message: Llamada de ejecución SQL con argumento no literal
+    metadata: {cwe: ["CWE-89: SQL Injection"], confidence: LOW}
+    patterns:
+      - pattern-either:
+          - pattern: $C.execute($Q)
+          - pattern: $C.executemany($Q, ...)
+          - pattern: $C.executescript($Q)
+      - pattern-not: $C.execute("...")
+      - pattern-not: $C.executescript("...")
+      # Angostada (D-055). Antes marcaba CUALQUIER método llamado `execute`, y eso puso 4 de los
+      # 23 falsos positivos de corpus/mcp_servers. Dos exclusiones, las dos medidas contra el
+      # criterio de results/reglas/criterio_angostar_sql_ssrf.md:
+      #
+      # 1. El argumento es un objeto de consulta del ORM, no texto. No hay nada que concatenar:
+      #    los valores van como parámetros del builder.
+      - pattern-not: $C.execute(select(...))
+      - pattern-not: $C.execute(insert(...))
+      - pattern-not: $C.execute(update(...))
+      - pattern-not: $C.execute(delete(...))
+      - pattern-not: $C.execute(text("..."))
+      - pattern-not: $C.execute(select(...)....)
+      # 2. El receptor no es un manejador de base de datos. `tool.execute(arguments)` es el
+      #    despacho de una tool MCP y no tiene nada que ver con SQL; igual `step`, `command_bus`.
+      #    Es una lista de exclusión y no de admisión a propósito: una lista de admisión perdería
+      #    los receptores con nombres raros, y el único acierto que esta regla aporta hoy es
+      #    `cursor.execute(f"SELECT ...")`.
+      - metavariable-regex:
+          metavariable: $C
+          regex: ^(?!(?:.*\.)?(?:tool|tools|step|steps|command_bus|commandbus|bus|task|tasks|job|jobs|workflow|runner|agent|agents|pipeline|plugin|handler|action|actions)$)
+  - id: py-shell-command
+    languages: [python]
+    severity: ERROR
+    message: Comando ejecutado a través de un shell con un argumento no literal
+    metadata: {cwe: ["CWE-78: OS Command Injection"], confidence: LOW}
+    pattern-either:
+      - patterns:
+          - pattern: os.system($X)
+          - pattern-not: os.system("...")
+      - patterns:
+          - pattern: os.popen($X, ...)
+          - pattern-not: os.popen("...", ...)
+      - pattern: subprocess.$F(..., shell=True, ...)
+      - pattern: subprocess.getoutput(...)
+      - pattern: subprocess.getstatusoutput(...)
+      - pattern: subprocess.$F([...], ...)
+  - id: py-code-eval
+    languages: [python]
+    severity: ERROR
+    message: Evaluación dinámica de código
+    metadata: {cwe: ["CWE-94: Code Injection"], confidence: LOW}
+    pattern-either:
+      - patterns:
+          - pattern: eval($X, ...)
+          - pattern-not: eval("...", ...)
+      - patterns:
+          - pattern: exec($X, ...)
+          - pattern-not: exec("...", ...)
+      - pattern: eval_js(...)
+      - pattern: js2py.eval_js(...)
+  - id: py-template-from-string
+    languages: [python]
+    severity: WARNING
+    message: Plantilla construida desde un string
+    metadata: {cwe: ["CWE-1336: Template Injection"], confidence: LOW}
+    pattern-either:
+      - pattern: render_template_string(...)
+      - pattern: flask.render_template_string(...)
+      - pattern: jinja2.Template(...)
+      - pattern: $ENV.from_string(...)
+  - id: py-insecure-deserialization
+    languages: [python]
+    severity: ERROR
+    message: Deserialización de datos que pueden venir de afuera
+    metadata: {cwe: ["CWE-502: Deserialization of Untrusted Data"], confidence: LOW}
+    pattern-either:
+      - pattern: pickle.loads(...)
+      - pattern: pickle.load(...)
+      - pattern: marshal.loads(...)
+      - pattern: jsonpickle.decode(...)
+      - patterns:
+          - pattern: yaml.load(...)
+          - pattern-not: yaml.load(..., Loader=yaml.SafeLoader, ...)
+          - pattern-not: yaml.load(..., Loader=SafeLoader, ...)
+  - id: py-path-from-request
+    languages: [python]
+    severity: WARNING
+    message: Ruta de archivo que depende de datos del request
+    metadata: {cwe: ["CWE-22: Path Traversal"], confidence: LOW}
+    mode: taint
+    pattern-sources:
+      - pattern: flask.request.$A
+      - pattern: request.$A
+      - patterns:
+          - pattern-inside: |
+              @$APP.route(...)
+              def $F(..., $P, ...):
+                ...
+          - pattern: $P
+    pattern-sinks:
+      - pattern: open(...)
+      - pattern: send_file(...)
+      - pattern: flask.send_file(...)
+      - pattern: send_from_directory(...)
+      - pattern: os.path.join(...)
+      - pattern: os.remove(...)
+      - pattern: shutil.rmtree(...)
+  - id: py-path-join-sin-contencion
+    languages: [python]
+    severity: WARNING
+    message: Ruta armada con un valor no literal y sin comprobar que quede dentro del directorio base
+    metadata: {cwe: ["CWE-22: Path Traversal"], confidence: LOW}
+    # El hueco que dejaba el resto de las reglas: los sumideros eran open(), send_file() y
+    # compañía, así que armar la ruta no disparaba nada. Pero el arreglo de upstream va
+    # justo ahí (D-033), y en los 40 pares del corpus SIEMPRE consiste en agregar una
+    # comprobación de contención. La ausencia de esa comprobación es la señal.
+    #
+    # Lo que la hace algo más que "marcar todos los os.path.join": la hoja no puede ser
+    # literal, y la función no puede tener ninguna de las formas conocidas de contener la
+    # ruta. `<... ... ...>` es necesario: sin eso la comprobación dentro de un `if` no se ve.
+    patterns:
+      - pattern-either:
+          - pattern: os.path.join($BASE, $X, ...)
+          - pattern: $BASE.joinpath($X, ...)
+          # En Python `/` es la división; pathlib solo lo sobrecarga. Sin esta puerta la regla
+          # marcaba `skipped / 2**20` y `tr_loss / (1 + paso)` como composición de rutas: 42
+          # hallazgos en un solo archivo de transformers, y dos pares perdidos sobre los 53 de
+          # real_llm. Medido recién al correrla sobre OTRO corpus, no sobre el que la motivó.
+          #
+          # La puerta es el nombre del lado izquierdo: las palabras con las que se nombra un
+          # lugar del filesystem. `Path(x) / y` entra por "path".
+          - patterns:
+              - pattern: $BASE / $X
+              - metavariable-regex:
+                  metavariable: $BASE
+                  regex: (?i).*(path|dir|folder|root|file|base)
+      - pattern-not: os.path.join($BASE, "...", ...)
+      - pattern-not: $BASE / "..."
+      - pattern-not: $BASE.joinpath("...", ...)
+      # Una constante de módulo en mayúsculas es un nombre de archivo fijo escrito con otro
+      # nombre: `os.path.join(dir, WEIGHTS_NAME)` no es entrada de nadie. Sale de medir sobre
+      # real_llm, donde 6 de 18 falsas alarmas de un solo archivo eran esto (D-037).
+      - metavariable-regex:
+          metavariable: $X
+          regex: ^(?![A-Z][A-Z0-9_]*$)
+      # NO se exige que la hoja sea un parámetro de la función. Se probó y se descartó con
+      # medición: cuesta 4 de los 21 pares de path_traversal (recall 76,2 % -> 57,1 %) para
+      # ganar 1,3 puntos de precisión en real_llm. El motivo está en D-038: la hoja peligrosa
+      # llega tan seguido de un documento parseado como de un parámetro, y eso es idéntico en
+      # forma a la hoja interna que calcula la propia función.
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... $A.startswith(...) ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... $A.is_relative_to(...) ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... $A.relative_to(...) ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... os.path.commonpath(...) ...>
+            ...
+      # `os.path.commonprefix` estaba en esta lista y se sacó: compara **caracteres**, no
+      # componentes de ruta, así que con destino `/tmp/dest` un miembro que resuelve a
+      # `/tmp/destevil/x` comparte el prefijo y pasa la comprobación. Es el mismo defecto que
+      # D-036 corrigió para `startswith` sin separador. La que sí contiene es
+      # `os.path.commonpath`, que quedó arriba. No es teórico: aparece en luigi, mindsdb y ragas
+      # en los corpus de dev, y en dbt-common (GHSA-w75w), que es el CVE de haber copiado ese
+      # código de luigi. ⚠️ Sacarlo mueve el hash de reglas. Criterio previo en
+      # `results/reglas/criterio_commonprefix.md`, números en `medicion_commonprefix.md`.
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... safe_join(...) ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... secure_filename(...) ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... os.path.basename(...) ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... Path(...).name ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... $A.parent == $B ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... $A.parent != $B ...>
+            ...
+  - id: py-archive-extract-unvalidated
+    languages: [python]
+    severity: ERROR
+    message: Extracción de un archivo comprimido sin validar las rutas de sus miembros
+    metadata: {cwe: ["CWE-22: Path Traversal"], confidence: LOW}
+    # Zip Slip / tar slip: un miembro del archivo con ".." o una ruta absoluta escribe fuera
+    # del directorio de destino. No había NINGUNA regla de extracción en el proyecto.
+    #
+    # Solo cuentan como protección los filtros que la documentación de Python declara
+    # seguros. Un `filter=` cualquiera no alcanza: en GHSA-58pv el filtro existía y solo
+    # sacaba el primer componente de la ruta, así que el ".." pasaba igual.
+    patterns:
+      - pattern-either:
+          - pattern: $Z.extractall(...)
+          - patterns:
+              - pattern-inside: |
+                  with $OPEN(...) as $Z:
+                    ...
+              - pattern: $Z.extract(...)
+      - pattern-not: $Z.extractall(..., filter="data")
+      - pattern-not: $Z.extractall(..., filter="tar")
+      - pattern-not: $Z.extractall(..., filter=tarfile.data_filter)
+      - pattern-not: $Z.extractall(..., filter=tarfile.tar_filter)
+      - pattern-not: $Z.extract(..., filter="data")
+      - pattern-not: $Z.extract(..., filter="tar")
+      - pattern-not: $Z.extract(..., filter=tarfile.data_filter)
+      - pattern-not: $Z.extract(..., filter=tarfile.tar_filter)
+  - id: py-prefijo-de-ruta-sin-separador
+    languages: [python]
+    severity: WARNING
+    message: Contención de ruta por prefijo de texto sin separador, evitable con un directorio hermano
+    metadata: {cwe: ["CWE-22: Path Traversal"], confidence: LOW}
+    # `str(archivo).startswith(str(base))` NO contiene la ruta: `/datos-ajenos` empieza con
+    # `/datos`, así que un directorio hermano pasa la comprobación. Es la forma evitable, y el
+    # arreglo de upstream en GHSA-28gh es exactamente cambiarla por `is_relative_to`.
+    #
+    # Las formas correctas quedan afuera: agregar el separador (`base + os.sep`, como hace el
+    # arreglo de GHSA-5gfj), `is_relative_to`, o `commonpath`. Un prefijo literal tampoco se
+    # marca: `linea.startswith("#")` no es una ruta.
+    #
+    # La puerta que la vuelve una regla de rutas y no de texto: la función tiene que resolver
+    # una ruta (`resolve()`, `realpath`, `abspath`). Sin eso marcaría cualquier comparación
+    # de prefijos del programa.
+    patterns:
+      - pattern-either:
+          - pattern: $A.startswith($B)
+          - pattern: str($A).startswith($B)
+          - pattern: $A.startswith(str($B))
+          - pattern: str($A).startswith(str($B))
+      - pattern-not: $A.startswith("...")
+      - pattern-not: str($A).startswith("...")
+      # El prefijo literal escrito con walrus: `loc.startswith(pref := "file://")` sigue
+      # siendo un prefijo literal. Sin esto marcaba el loader de docling, que no es una ruta.
+      - pattern-not: $A.startswith($L := "...")
+      - pattern-not: str($A).startswith($L := "...")
+      - pattern-not: $A.startswith(("...", ...))
+      - pattern-not: str($A).startswith(("...", ...))
+      # Metavariables NUEVAS a propósito: en Semgrep las metavariables se comparten entre
+      # cláusulas, así que reusar $B acá pedía que la base fuera `(base + os.sep) + algo` y la
+      # exclusión no se aplicaba nunca. Lo encontró el test escrito desde la definición, no la
+      # medición: el único caso del corpus con la forma correcta está en un archivo que
+      # Semgrep no puede parsear (D-035), así que ahí la regla se veía bien por accidente.
+      - pattern-not: $SA.startswith($SB + $SC)
+      - pattern-not: str($SA).startswith($SB + $SC)
+      - pattern-not: $SA.startswith(str($SB) + $SC)
+      - pattern-not: str($SA).startswith(str($SB) + $SC)
+      - pattern-not: $SA.startswith(os.path.join($SB, ""))
+      - pattern-not: str($SA).startswith(os.path.join($SB, ""))
+      - pattern-either:
+          - pattern-inside: |
+              def $F(...):
+                ...
+                <... $P.resolve() ...>
+                ...
+          - pattern-inside: |
+              def $F(...):
+                ...
+                <... os.path.realpath(...) ...>
+                ...
+          - pattern-inside: |
+              def $F(...):
+                ...
+                <... os.path.abspath(...) ...>
+                ...
+  - id: py-sumidero-de-archivo-sin-contencion
+    languages: [python]
+    severity: WARNING
+    message: Operación de archivo sobre una ruta no literal, sin comprobar que quede dentro del directorio base
+    metadata: {cwe: ["CWE-22: Path Traversal"], confidence: LOW}
+    # El otro hueco de sumideros: las reglas miraban open(), send_file() y la extracción de
+    # comprimidos, así que leer con `Path(x).read_bytes()`, abrir una base con
+    # `sqlite3.connect(x)` o crear un repositorio con `git.Repo.init(path=x)` no disparaba
+    # nada. Son operaciones de archivo por ruta como cualquier otra.
+    #
+    # `git.Repo($X)` queda deliberadamente afuera: abrir un repositorio que ya existe aparece
+    # en todas las funciones de un servidor de git, y medido sobre dev agregaba 3 falsas
+    # alarmas sobre la mitad corregida de GHSA-5cgr sin ganar nada. `git.Repo.init` sí, porque
+    # crea directorios.
+    #
+    # Misma puerta que la regla de composición: la ruta no puede ser literal y la función no
+    # puede tener ninguna forma conocida de contenerla.
+    patterns:
+      - pattern-either:
+          - pattern: Path($X).read_bytes()
+          - pattern: Path($X).read_text(...)
+          - pattern: Path($X).open(...)
+          - pattern: Path($X).write_bytes(...)
+          - pattern: Path($X).write_text(...)
+          - patterns:
+              - pattern-inside: |
+                  $P = Path($X)
+                  ...
+              - pattern-either:
+                  - pattern: $P.read_bytes()
+                  - pattern: $P.read_text(...)
+                  - pattern: $P.open(...)
+                  - pattern: $P.write_bytes(...)
+                  - pattern: $P.write_text(...)
+          - pattern: sqlite3.connect($X, ...)
+          - pattern: git.Repo.init(...)
+      - pattern-not-inside: |
+          $P = Path("...")
+          ...
+      - pattern-not: Path("...").read_bytes()
+      - pattern-not: Path("...").read_text(...)
+      - pattern-not: Path("...").open(...)
+      - pattern-not: Path("...").write_bytes(...)
+      - pattern-not: Path("...").write_text(...)
+      - pattern-not: sqlite3.connect("...", ...)
+      - pattern-not: git.Repo.init(path="...", ...)
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... $A.startswith(...) ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... $A.is_relative_to(...) ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... $A.relative_to(...) ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... os.path.commonpath(...) ...>
+            ...
+      # `os.path.commonprefix` estaba en esta lista y se sacó: compara **caracteres**, no
+      # componentes de ruta, así que con destino `/tmp/dest` un miembro que resuelve a
+      # `/tmp/destevil/x` comparte el prefijo y pasa la comprobación. Es el mismo defecto que
+      # D-036 corrigió para `startswith` sin separador. La que sí contiene es
+      # `os.path.commonpath`, que quedó arriba. No es teórico: aparece en luigi, mindsdb y ragas
+      # en los corpus de dev, y en dbt-common (GHSA-w75w), que es el CVE de haber copiado ese
+      # código de luigi. ⚠️ Sacarlo mueve el hash de reglas. Criterio previo en
+      # `results/reglas/criterio_commonprefix.md`, números en `medicion_commonprefix.md`.
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... safe_join(...) ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... secure_filename(...) ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... os.path.basename(...) ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... Path(...).name ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... $A.parent == $B ...>
+            ...
+      - pattern-not-inside: |
+          def $F(...):
+            ...
+            <... $A.parent != $B ...>
+            ...
+
+  - id: py-hardcoded-secret
+    languages: [python]
+    severity: WARNING
+    message: Posible credencial en el código
+    metadata: {cwe: ["CWE-798: Hard-coded Credentials"], confidence: LOW}
+    patterns:
+      - pattern: $K = "$V"
+      - metavariable-regex:
+          metavariable: $K
+          regex: (?i).*(password|passwd|secret|token|api_?key|private_?key).*
+      - metavariable-regex:
+          metavariable: $V
+          regex: .{6,}

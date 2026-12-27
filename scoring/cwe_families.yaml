@@ -1,0 +1,73 @@
+# Mapeo de familias CWE usado por el scoring (fase 1) y por la deduplicación (fases 3 y 4).
+#
+# Regla: dos CWE "coinciden" si son el mismo número o si comparten al menos una familia.
+# Un CWE que no aparece en ninguna familia solo coincide consigo mismo (comparación exacta).
+#
+# - families: grupos de CWE hermanos. El orden importa: la PRIMERA familia donde aparece
+#   un CWE es su familia "principal", que se usa para agrupar filas en los reportes.
+# - umbrellas: CWE genéricos (padres en la jerarquía de MITRE) que se aceptan como
+#   coincidencia para cualquier miembro de las familias listadas. Ej.: si el modelo dice
+#   CWE-74 (inyección genérica) sobre un caso CWE-89, cuenta; si dice CWE-78 sobre un
+#   CWE-89, no, porque son familias distintas.
+#
+# Editá este archivo para ajustar la granularidad; no hace falta tocar código.
+
+families:
+  os_command_injection: [77, 78, 88, 624]
+  sql_injection: [89, 564]
+  code_injection: [94, 95, 96, 97, 98, 470, 913, 917, 1336]
+  xss: [79, 80, 81, 82, 83, 84, 85, 86, 87, 692]
+  ldap_injection: [90]
+  xpath_injection: [643, 652, 91]
+  header_injection: [113, 93, 644]
+  log_injection: [117]
+  format_string: [134]
+  # Seguir un enlace: CWE-59 y sus variantes por sistema operativo. Va ANTES de
+  # path_traversal para que sea la familia principal en los reportes, y sus números están
+  # TAMBIÉN en path_traversal para que coincidan entre sí.
+  #
+  # Por qué coinciden: CWE-59 es hijo directo de CWE-706 en la jerarquía de MITRE, y 706 ya
+  # estaba en path_traversal. Las dos clases son "la ruta no termina donde creías".
+  #
+  # Faltaba, y no era gratis: CWE-59 no estaba en NINGUNA familia, así que solo coincidía
+  # consigo mismo. Dos aciertos exactos del holdout de path_traversal —la línea correcta, el
+  # archivo correcto— se contaron como falsos positivos porque la regla emite CWE-22. Ver
+  # D-041.
+  link_following: [59, 61, 62, 64, 65]
+  path_traversal: [22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 59, 61, 62, 64, 65, 73, 99, 641, 706]
+  memory_bounds: [119, 120, 121, 122, 123, 124, 125, 126, 127, 129, 130, 131, 135, 170, 193, 786, 787, 788, 805, 806, 680]
+  integer_error: [190, 191, 192, 194, 195, 196, 197, 128, 680, 681, 682, 1335]
+  divide_by_zero: [369]
+  memory_lifecycle: [415, 416, 825, 761, 762, 590, 763]
+  null_deref: [476, 690]
+  unchecked_return: [252, 253, 390, 391, 392, 394, 396, 397, 248, 460, 584, 703, 754, 755, 690]
+  resource_exhaustion: [400, 770, 789, 674, 835, 606, 834, 1325, 1333]
+  resource_leak: [401, 404, 459, 772, 773, 775, 403]
+  uninitialized: [457, 456, 908, 909, 665, 824]
+  concurrency: [362, 363, 364, 366, 367, 368, 412, 413, 567, 667, 764, 765, 820, 821, 833]
+  hardcoded_secrets: [259, 321, 798, 547]
+  cleartext_sensitive: [311, 312, 313, 314, 315, 316, 318, 319, 523, 614, 256, 257, 260, 549]
+  weak_crypto: [261, 323, 324, 325, 326, 327, 328, 329, 780, 916, 759, 760, 1204, 1240]
+  weak_randomness: [330, 331, 332, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 1241]
+  authentication: [287, 288, 290, 294, 302, 303, 304, 306, 307, 308, 309, 603, 620, 640, 1390, 1391]
+  authorization: [285, 862, 863, 639, 266, 269, 732, 250, 272, 273, 425, 648, 566]
+  info_exposure: [200, 201, 203, 204, 209, 210, 211, 213, 215, 226, 244, 359, 497, 526, 532, 533, 534, 535, 538, 539, 540, 598, 615]
+  deserialization: [502]
+  open_redirect: [601]
+  ssrf: [918]
+  prompt_injection: [1427]  # llm_audit: inyección en el prompt de un LLM
+  xxe: [611, 776, 827]
+  csrf: [352]
+  session_management: [384, 613, 1004, 565, 784]
+  untrusted_search_path: [114, 426, 427, 428, 494, 829, 830]
+  temp_file: [377, 378, 379]
+  embedded_malicious_code: [506, 507, 510, 511, 512]
+  mass_assignment: [915]
+
+umbrellas:
+  # 74: inyección genérica. 943: lógica de consultas de datos (SQL, LDAP, XPath...).
+  74: [os_command_injection, sql_injection, code_injection, xss, ldap_injection, xpath_injection, header_injection, log_injection]
+  943: [sql_injection, ldap_injection, xpath_injection]
+  # 284: control de acceso en general (autenticación y autorización).
+  284: [authentication, authorization]
+  # 664/693/707/710 (pilares) y 20 (validación de entrada) son demasiado amplios: solo coincidencia exacta.

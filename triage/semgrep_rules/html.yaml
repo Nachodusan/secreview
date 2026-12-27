@@ -1,0 +1,30 @@
+# Reglas para HTML. Se usan expresiones regulares (modo generic) porque lo que se mira son
+# atributos del marcado, no estructuras de un lenguaje de programación.
+rules:
+  - id: html-script-externo-sin-sri
+    languages: [generic]
+    severity: WARNING
+    message: Script de un dominio ajeno sin atributo integrity (SRI)
+    metadata: {cwe: ["CWE-1104: Use of Unmaintained Third Party Components"], confidence: HIGH}
+    paths: {include: ["*.html", "*.htm"]}
+    patterns:
+      - pattern-regex: '<script[^>]*src=["'']https?://[^"'']+["''][^>]*>'
+      - pattern-not-regex: '<script[^>]*integrity='
+
+  - id: html-target-blank-sin-noopener
+    languages: [generic]
+    severity: INFO
+    message: Enlace con target="_blank" sin rel="noopener"
+    metadata: {cwe: ["CWE-1022: Use of Web Link to Untrusted Target with window.opener"], confidence: MEDIUM}
+    paths: {include: ["*.html", "*.htm"]}
+    patterns:
+      - pattern-regex: '<a[^>]*target=["'']_blank["''][^>]*>'
+      - pattern-not-regex: '<a[^>]*rel=["''][^"'']*noopener'
+
+  - id: html-manejador-de-evento-inline
+    languages: [generic]
+    severity: INFO
+    message: Manejador de evento en el HTML (queda fuera del análisis del JavaScript)
+    metadata: {cwe: ["CWE-79: Cross-site Scripting"], confidence: LOW}
+    paths: {include: ["*.html", "*.htm"]}
+    pattern-regex: '<[a-zA-Z][^>]*\son(click|error|load|mouseover|focus|submit)=["'']'

@@ -1,0 +1,521 @@
+# Reglas Semgrep de llm_audit para Python. Igual que las de la fase 4: RECALL alto y precisión
+# baja a propósito. El modelo local decide después, con el contexto del índice, si es explotable.
+# metadata.llm_class es la categoría del system prompt; metadata.cwe va al esquema de findings.
+rules:
+  # ---------------------------------------------------------------- 1. prompt injection
+  - id: llm-py-untrusted-input-in-prompt
+    languages: [python]
+    severity: WARNING
+    message: Datos del request llegan al texto de un prompt (system prompt o prompt único)
+    metadata: {cwe: ["CWE-1427: Improper Neutralization of Input Used for LLM Prompting"],
+               llm_class: prompt_injection, confidence: LOW}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: flask.request.$ATTR
+          - pattern: flask.request.$ATTR.get(...)
+          - pattern: flask.request.get_json(...)
+          - pattern: request.$ATTR.get(...)
+          - pattern: request.get_json(...)
+          - pattern: input(...)
+          - patterns:
+              - pattern-inside: |
+                  @$APP.$METHOD(...)
+                  def $F(..., $P, ...): ...
+              - metavariable-regex: {metavariable: $METHOD, regex: ^(get|post|put|patch|delete|route|websocket)$}
+              - focus-metavariable: $P
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: '{"role": "system", "content": $X}'
+              - pattern: '{"role": "developer", "content": $X}'
+              - pattern: $C.messages.create(..., system=$X, ...)
+              - pattern: SystemMessage(content=$X, ...)
+              - pattern: SystemMessage($X, ...)
+              - pattern: ChatPromptTemplate.from_messages([..., ("system", $X), ...])
+              - pattern: PromptTemplate.from_template($X)
+          - focus-metavariable: $X
+      # Prompt único: pasar la pregunta sola es el uso previsto; marca solo si el texto se arma
+      # mezclando instrucciones y datos (f-string, concatenación, format).
+      - patterns:
+          - pattern-either:
+              - pattern: $LLM.invoke($X, ...)
+              - pattern: $LLM.predict($X, ...)
+              - pattern: $LLM.complete($X, ...)
+              - pattern: $ENGINE.query($X, ...)
+              - pattern: ollama.generate(..., prompt=$X, ...)
+              - pattern: $C.completions.create(..., prompt=$X, ...)
+          - focus-metavariable: $X
+          - pattern-either:
+              - pattern: f"..."
+              - pattern: $A + $B
+              - pattern: $S.format(...)
+              - pattern: $S % $V
+
+  # ---------------------------------------------------------------- 2. insecure output handling
+  - id: llm-py-output-to-code-exec
+    languages: [python]
+    severity: ERROR
+    message: Salida de un LLM llega a eval/exec/compile
+    metadata: {cwe: ["CWE-94: Code Injection"], llm_class: insecure_output_handling, confidence: MEDIUM}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          # openai
+          - pattern: $R.choices[$I].message.content
+          - pattern: $R.choices[$I].message.tool_calls
+          - pattern: $R.choices[$I].text
+          - pattern: $R.output_text
+          # anthropic
+          - pattern: $R.content[$I].text
+          - pattern: $R.content[$I].input
+          # ollama
+          - pattern: $R["message"]["content"]
+          - pattern: $R.message.content
+          - pattern: $R["response"]
+          - pattern: ollama.chat(...)
+          - pattern: ollama.generate(...)
+          # langchain
+          - pattern: $LLM.invoke(...).content
+          - pattern: $LLM.invoke(...)
+          - pattern: $LLM.ainvoke(...)
+          - pattern: $LLM.predict(...)
+          - pattern: $LLM.run(...)
+          - pattern: $CHAIN.batch(...)
+          # llama_index
+          - pattern: $ENGINE.query(...)
+          - pattern: $ENGINE.chat(...)
+          - pattern: $LLM.complete(...)
+          - pattern: $R.response
+          # transformers
+          - pattern: $PIPE(...)[$I]["generated_text"]
+          - pattern: $TOK.decode(...)
+          - pattern: $TOK.batch_decode(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: exec(...)
+          - pattern: compile(...)
+          - pattern: builtins.eval(...)
+
+  - id: llm-py-output-to-shell
+    languages: [python]
+    severity: ERROR
+    message: Salida de un LLM llega a un comando del sistema
+    metadata: {cwe: ["CWE-78: OS Command Injection"], llm_class: insecure_output_handling, confidence: MEDIUM}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          # openai
+          - pattern: $R.choices[$I].message.content
+          - pattern: $R.choices[$I].message.tool_calls
+          - pattern: $R.choices[$I].text
+          - pattern: $R.output_text
+          # anthropic
+          - pattern: $R.content[$I].text
+          - pattern: $R.content[$I].input
+          # ollama
+          - pattern: $R["message"]["content"]
+          - pattern: $R.message.content
+          - pattern: $R["response"]
+          - pattern: ollama.chat(...)
+          - pattern: ollama.generate(...)
+          # langchain
+          - pattern: $LLM.invoke(...).content
+          - pattern: $LLM.invoke(...)
+          - pattern: $LLM.ainvoke(...)
+          - pattern: $LLM.predict(...)
+          - pattern: $LLM.run(...)
+          - pattern: $CHAIN.batch(...)
+          # llama_index
+          - pattern: $ENGINE.query(...)
+          - pattern: $ENGINE.chat(...)
+          - pattern: $LLM.complete(...)
+          - pattern: $R.response
+          # transformers
+          - pattern: $PIPE(...)[$I]["generated_text"]
+          - pattern: $TOK.decode(...)
+          - pattern: $TOK.batch_decode(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: subprocess.$F(...)
+          - pattern: os.system(...)
+          - pattern: os.popen(...)
+          - patterns:
+              - pattern: os.$FN(...)
+              - metavariable-regex: {metavariable: $FN, regex: '^(exec|spawn)[a-z]*$'}
+          - pattern: asyncio.create_subprocess_shell(...)
+          - pattern: asyncio.create_subprocess_exec(...)
+          - pattern: pexpect.spawn(...)
+
+  - id: llm-py-output-to-sql
+    languages: [python]
+    severity: ERROR
+    message: Salida de un LLM llega a una consulta SQL
+    metadata: {cwe: ["CWE-89: SQL Injection"], llm_class: insecure_output_handling, confidence: MEDIUM}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          # openai
+          - pattern: $R.choices[$I].message.content
+          - pattern: $R.choices[$I].message.tool_calls
+          - pattern: $R.choices[$I].text
+          - pattern: $R.output_text
+          # anthropic
+          - pattern: $R.content[$I].text
+          - pattern: $R.content[$I].input
+          # ollama
+          - pattern: $R["message"]["content"]
+          - pattern: $R.message.content
+          - pattern: $R["response"]
+          - pattern: ollama.chat(...)
+          - pattern: ollama.generate(...)
+          # langchain
+          - pattern: $LLM.invoke(...).content
+          - pattern: $LLM.invoke(...)
+          - pattern: $LLM.ainvoke(...)
+          - pattern: $LLM.predict(...)
+          - pattern: $LLM.run(...)
+          - pattern: $CHAIN.batch(...)
+          # llama_index
+          - pattern: $ENGINE.query(...)
+          - pattern: $ENGINE.chat(...)
+          - pattern: $LLM.complete(...)
+          - pattern: $R.response
+          # transformers
+          - pattern: $PIPE(...)[$I]["generated_text"]
+          - pattern: $TOK.decode(...)
+          - pattern: $TOK.batch_decode(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $C.execute($Q, ...)
+              - pattern: $C.executemany($Q, ...)
+              - pattern: $C.executescript($Q, ...)
+              - pattern: $C.raw($Q, ...)
+              - pattern: sqlalchemy.text($Q)
+              - pattern: text($Q)
+              - pattern: pandas.read_sql($Q, ...)
+          - focus-metavariable: $Q
+
+  - id: llm-py-output-to-path
+    languages: [python]
+    severity: WARNING
+    message: Salida de un LLM llega a una ruta de archivo
+    metadata: {cwe: ["CWE-22: Path Traversal"], llm_class: insecure_output_handling, confidence: LOW}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          # openai
+          - pattern: $R.choices[$I].message.content
+          - pattern: $R.choices[$I].message.tool_calls
+          - pattern: $R.choices[$I].text
+          - pattern: $R.output_text
+          # anthropic
+          - pattern: $R.content[$I].text
+          - pattern: $R.content[$I].input
+          # ollama
+          - pattern: $R["message"]["content"]
+          - pattern: $R.message.content
+          - pattern: $R["response"]
+          - pattern: ollama.chat(...)
+          - pattern: ollama.generate(...)
+          # langchain
+          - pattern: $LLM.invoke(...).content
+          - pattern: $LLM.invoke(...)
+          - pattern: $LLM.ainvoke(...)
+          - pattern: $LLM.predict(...)
+          - pattern: $LLM.run(...)
+          - pattern: $CHAIN.batch(...)
+          # llama_index
+          - pattern: $ENGINE.query(...)
+          - pattern: $ENGINE.chat(...)
+          - pattern: $LLM.complete(...)
+          - pattern: $R.response
+          # transformers
+          - pattern: $PIPE(...)[$I]["generated_text"]
+          - pattern: $TOK.decode(...)
+          - pattern: $TOK.batch_decode(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: open(...)
+          - pattern: io.open(...)
+          - pattern: pathlib.Path(...)
+          - pattern: Path(...)
+          - pattern: os.remove(...)
+          - pattern: os.unlink(...)
+          - pattern: os.rename(...)
+          - pattern: shutil.$F(...)
+          - pattern: send_file(...)
+          - pattern: FileResponse(...)
+
+  - id: llm-py-output-to-html
+    languages: [python]
+    severity: WARNING
+    message: Salida de un LLM llega a HTML sin escapar
+    metadata: {cwe: ["CWE-79: Cross-site Scripting"], llm_class: insecure_output_handling, confidence: LOW}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          # openai
+          - pattern: $R.choices[$I].message.content
+          - pattern: $R.choices[$I].message.tool_calls
+          - pattern: $R.choices[$I].text
+          - pattern: $R.output_text
+          # anthropic
+          - pattern: $R.content[$I].text
+          - pattern: $R.content[$I].input
+          # ollama
+          - pattern: $R["message"]["content"]
+          - pattern: $R.message.content
+          - pattern: $R["response"]
+          - pattern: ollama.chat(...)
+          - pattern: ollama.generate(...)
+          # langchain
+          - pattern: $LLM.invoke(...).content
+          - pattern: $LLM.invoke(...)
+          - pattern: $LLM.ainvoke(...)
+          - pattern: $LLM.predict(...)
+          - pattern: $LLM.run(...)
+          - pattern: $CHAIN.batch(...)
+          # llama_index
+          - pattern: $ENGINE.query(...)
+          - pattern: $ENGINE.chat(...)
+          - pattern: $LLM.complete(...)
+          - pattern: $R.response
+          # transformers
+          - pattern: $PIPE(...)[$I]["generated_text"]
+          - pattern: $TOK.decode(...)
+          - pattern: $TOK.batch_decode(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: html.escape(...)
+          - pattern: markupsafe.escape(...)
+          - pattern: escape(...)
+          - pattern: bleach.clean(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: Markup(...)
+          - pattern: markupsafe.Markup(...)
+          - pattern: render_template_string(...)
+          - pattern: HTMLResponse(...)
+          - pattern: mark_safe(...)
+          - pattern: st.markdown(..., unsafe_allow_html=True, ...)
+          - pattern: st.html(...)
+          - pattern: gr.HTML(...)
+
+  - id: llm-py-output-to-http
+    languages: [python]
+    severity: WARNING
+    message: Salida de un LLM decide la URL de un request HTTP del servidor
+    metadata: {cwe: ["CWE-918: Server-Side Request Forgery"], llm_class: insecure_output_handling, confidence: LOW}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          # openai
+          - pattern: $R.choices[$I].message.content
+          - pattern: $R.choices[$I].message.tool_calls
+          - pattern: $R.choices[$I].text
+          - pattern: $R.output_text
+          # anthropic
+          - pattern: $R.content[$I].text
+          - pattern: $R.content[$I].input
+          # ollama
+          - pattern: $R["message"]["content"]
+          - pattern: $R.message.content
+          - pattern: $R["response"]
+          - pattern: ollama.chat(...)
+          - pattern: ollama.generate(...)
+          # langchain
+          - pattern: $LLM.invoke(...).content
+          - pattern: $LLM.invoke(...)
+          - pattern: $LLM.ainvoke(...)
+          - pattern: $LLM.predict(...)
+          - pattern: $LLM.run(...)
+          - pattern: $CHAIN.batch(...)
+          # llama_index
+          - pattern: $ENGINE.query(...)
+          - pattern: $ENGINE.chat(...)
+          - pattern: $LLM.complete(...)
+          - pattern: $R.response
+          # transformers
+          - pattern: $PIPE(...)[$I]["generated_text"]
+          - pattern: $TOK.decode(...)
+          - pattern: $TOK.batch_decode(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: requests.$M($U, ...)
+              - pattern: httpx.$M($U, ...)
+              - pattern: $SESSION.get($U, ...)
+              - pattern: urllib.request.urlopen($U, ...)
+              - pattern: aiohttp.ClientSession().$M($U, ...)
+          - focus-metavariable: $U
+
+  - id: llm-py-output-to-deserialization
+    languages: [python]
+    severity: ERROR
+    message: Salida de un LLM llega a un deserializador inseguro
+    metadata: {cwe: ["CWE-502: Deserialization of Untrusted Data"], llm_class: insecure_output_handling, confidence: MEDIUM}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          # openai
+          - pattern: $R.choices[$I].message.content
+          - pattern: $R.choices[$I].message.tool_calls
+          - pattern: $R.choices[$I].text
+          - pattern: $R.output_text
+          # anthropic
+          - pattern: $R.content[$I].text
+          - pattern: $R.content[$I].input
+          # ollama
+          - pattern: $R["message"]["content"]
+          - pattern: $R.message.content
+          - pattern: $R["response"]
+          - pattern: ollama.chat(...)
+          - pattern: ollama.generate(...)
+          # langchain
+          - pattern: $LLM.invoke(...).content
+          - pattern: $LLM.invoke(...)
+          - pattern: $LLM.ainvoke(...)
+          - pattern: $LLM.predict(...)
+          - pattern: $LLM.run(...)
+          - pattern: $CHAIN.batch(...)
+          # llama_index
+          - pattern: $ENGINE.query(...)
+          - pattern: $ENGINE.chat(...)
+          - pattern: $LLM.complete(...)
+          - pattern: $R.response
+          # transformers
+          - pattern: $PIPE(...)[$I]["generated_text"]
+          - pattern: $TOK.decode(...)
+          - pattern: $TOK.batch_decode(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: pickle.loads(...)
+          - pattern: yaml.load(...)
+          - pattern: yaml.unsafe_load(...)
+          - pattern: marshal.loads(...)
+
+  # ---------------------------------------------------------------- 3. excessive agency
+  - id: llm-py-agent-tool-destructive-action
+    languages: [python]
+    severity: WARNING
+    message: Tool de un agente con una acción destructiva o con efectos externos; revisar si hay confirmación humana o chequeo de permisos
+    metadata: {cwe: ["CWE-862: Missing Authorization"], llm_class: excessive_agency, confidence: LOW}
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              @tool
+              def $F(...): ...
+          - pattern-inside: |
+              @tool(...)
+              def $F(...): ...
+          - pattern-inside: |
+              @function_tool
+              def $F(...): ...
+          - pattern-inside: |
+              @$MCP.tool(...)
+              def $F(...): ...
+          - pattern-inside: |
+              class $T(BaseTool):
+                ...
+                def _run(...): ...
+          - pattern-inside: |
+              def $F(...): ...
+              ...
+              FunctionTool.from_defaults(fn=$F, ...)
+      - pattern-either:
+          - pattern: os.remove(...)
+          - pattern: os.unlink(...)
+          - pattern: os.rmdir(...)
+          - pattern: shutil.rmtree(...)
+          - pattern: shutil.move(...)
+          - pattern: $P.unlink(...)
+          - pattern: $P.write_text(...)
+          - pattern: $P.write_bytes(...)
+          - pattern: open($F, "w", ...)
+          - pattern: open($F, "a", ...)
+          - pattern: open($F, "wb", ...)
+          - pattern: subprocess.$S(...)
+          - pattern: os.system(...)
+          - pattern: requests.post(...)
+          - pattern: requests.delete(...)
+          - pattern: requests.put(...)
+          - pattern: httpx.post(...)
+          - pattern: $SMTP.sendmail(...)
+          - pattern: $SMTP.send_message(...)
+          - pattern: stripe.$X.create(...)
+          - patterns:
+              - pattern: $C.execute($Q, ...)
+              - metavariable-regex: {metavariable: $Q, regex: '(?is).*\b(delete|drop|update|insert|truncate|alter)\b.*'}
+
+  # ---------------------------------------------------------------- 4. sensitive data
+  - id: llm-py-hardcoded-api-key
+    languages: [python]
+    severity: ERROR
+    message: API key o secreto escrito en el código
+    metadata: {cwe: ["CWE-798: Hard-coded Credentials"], llm_class: sensitive_data_leakage, confidence: MEDIUM}
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: $F(..., api_key="$V", ...)
+              - pattern: $F(..., openai_api_key="$V", ...)
+              - pattern: $F(..., anthropic_api_key="$V", ...)
+              - pattern: $F(..., token="$V", ...)
+              - pattern: $F(..., hf_token="$V", ...)
+              - pattern: $M.api_key = "$V"
+              - pattern: os.environ[$K] = "$V"
+          - metavariable-regex: {metavariable: $V, regex: '^[A-Za-z0-9_\-\.]{16,}$'}
+      - patterns:
+          - pattern: $NAME = "$V"
+          - metavariable-regex: {metavariable: $V, regex: '^(sk-(proj-|ant-)?[A-Za-z0-9_\-]{20,}|hf_[A-Za-z0-9]{30,}|AIza[0-9A-Za-z_\-]{35}|gsk_[A-Za-z0-9]{40,}|xai-[A-Za-z0-9]{40,})$'}
+
+  - id: llm-py-secret-sent-to-model
+    languages: [python]
+    severity: WARNING
+    message: Un secreto del entorno llega al contenido que se manda al modelo
+    metadata: {cwe: ["CWE-200: Exposure of Sensitive Information"], llm_class: sensitive_data_leakage, confidence: LOW}
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: os.environ[$K]
+              - pattern: os.environ.get($K, ...)
+              - pattern: os.getenv($K, ...)
+          - metavariable-regex: {metavariable: $K, regex: '(?i).*(key|secret|token|passw|credential).*'}
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: '{"role": $R, "content": $X}'
+              - pattern: $C.messages.create(..., system=$X, ...)
+              - pattern: $LLM.invoke($X, ...)
+              - pattern: $LLM.complete($X, ...)
+              - pattern: ollama.generate(..., prompt=$X, ...)
+          - focus-metavariable: $X
+
+  # ---------------------------------------------------------------- 5. model/data loading
+  - id: llm-py-unsafe-model-deserialization
+    languages: [python]
+    severity: ERROR
+    message: Carga de un modelo o datos con pickle (ejecuta código si el archivo no es confiable)
+    metadata: {cwe: ["CWE-502: Deserialization of Untrusted Data"], llm_class: insecure_model_loading, confidence: MEDIUM}
+    pattern-either:
+      - patterns:
+          - pattern: torch.load(...)
+          - pattern-not: torch.load(..., weights_only=True, ...)
+      - pattern: pickle.load(...)
+      - pattern: pickle.loads(...)
+      - pattern: cloudpickle.load(...)
+      - pattern: dill.load(...)
+      - pattern: joblib.load(...)
+      - pattern: pandas.read_pickle(...)
+      - pattern: numpy.load(..., allow_pickle=True, ...)
+      - pattern: np.load(..., allow_pickle=True, ...)
+
+  - id: llm-py-trust-remote-code
+    languages: [python]
+    severity: ERROR
+    message: trust_remote_code=True ejecuta código Python del repositorio del modelo
+    metadata: {cwe: ["CWE-494: Download of Code Without Integrity Check"], llm_class: insecure_model_loading, confidence: MEDIUM}
+    pattern: $F(..., trust_remote_code=True, ...)

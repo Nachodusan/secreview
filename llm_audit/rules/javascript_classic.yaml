@@ -1,0 +1,829 @@
+# GENERADO por gen_classic.py: no editar a mano. Flujo clásico (fuente no LLM -> sumidero).
+# Recall alto y precisión baja a propósito: el modelo decide después.
+rules:
+- id: classic-js-http-param-to-code
+  languages:
+  - javascript
+  - typescript
+  severity: ERROR
+  message: Dato de un parámetro HTTP llega a ejecución de código o plantillas
+  metadata:
+    cwe:
+    - CWE-94
+    llm_class: code_injection
+    source_kind: http_param
+    confidence: MEDIUM
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: $REQ.body
+    - pattern: $REQ.query
+    - pattern: $REQ.params
+    - pattern: $REQ.headers
+    - pattern: await $REQ.json()
+    - pattern: await $REQ.formData()
+    - pattern: await $REQ.text()
+    - pattern: new URL($REQ.url).searchParams
+  pattern-sinks:
+  - pattern-either:
+    - pattern: eval(...)
+    - pattern: new Function(...)
+    - pattern: Function(...)
+    - pattern: vm.runInNewContext(...)
+    - pattern: vm.runInThisContext(...)
+    - pattern: new vm.Script(...)
+    - pattern: import($X)
+    - pattern: require($X)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: path.basename(...)
+    - pattern: parseInt(...)
+    - pattern: Number(...)
+- id: classic-js-http-param-to-cmd
+  languages:
+  - javascript
+  - typescript
+  severity: ERROR
+  message: Dato de un parámetro HTTP llega a un comando del sistema
+  metadata:
+    cwe:
+    - CWE-78
+    llm_class: code_injection
+    source_kind: http_param
+    confidence: MEDIUM
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: $REQ.body
+    - pattern: $REQ.query
+    - pattern: $REQ.params
+    - pattern: $REQ.headers
+    - pattern: await $REQ.json()
+    - pattern: await $REQ.formData()
+    - pattern: await $REQ.text()
+    - pattern: new URL($REQ.url).searchParams
+  pattern-sinks:
+  - pattern-either:
+    - pattern: $CP.exec(...)
+    - pattern: $CP.execSync(...)
+    - pattern: $CP.spawn(...)
+    - pattern: $CP.spawnSync(...)
+    - pattern: $CP.execFile(...)
+    - pattern: exec(...)
+    - pattern: execSync(...)
+    - pattern: spawn(...)
+    - pattern: execa(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: path.basename(...)
+    - pattern: parseInt(...)
+    - pattern: Number(...)
+- id: classic-js-http-param-to-path
+  languages:
+  - javascript
+  - typescript
+  severity: WARNING
+  message: Dato de un parámetro HTTP llega a una ruta de archivo
+  metadata:
+    cwe:
+    - CWE-22
+    llm_class: path_traversal
+    source_kind: http_param
+    confidence: MEDIUM
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: $REQ.body
+    - pattern: $REQ.query
+    - pattern: $REQ.params
+    - pattern: $REQ.headers
+    - pattern: await $REQ.json()
+    - pattern: await $REQ.formData()
+    - pattern: await $REQ.text()
+    - pattern: new URL($REQ.url).searchParams
+  pattern-sinks:
+  - pattern-either:
+    - pattern: fs.$F(...)
+    - pattern: fsp.$F(...)
+    - pattern: $RES.sendFile(...)
+    - pattern: $RES.download(...)
+    - pattern: readFile(...)
+    - pattern: writeFile(...)
+    - pattern: unlink(...)
+    - pattern: rm(...)
+    - pattern: createReadStream(...)
+    - pattern: createWriteStream(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: path.basename(...)
+    - pattern: parseInt(...)
+    - pattern: Number(...)
+- id: classic-js-http-param-to-ssrf
+  languages:
+  - javascript
+  - typescript
+  severity: WARNING
+  message: Dato de un parámetro HTTP llega a la URL de un request del servidor
+  metadata:
+    cwe:
+    - CWE-918
+    llm_class: ssrf
+    source_kind: http_param
+    confidence: MEDIUM
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: $REQ.body
+    - pattern: $REQ.query
+    - pattern: $REQ.params
+    - pattern: $REQ.headers
+    - pattern: await $REQ.json()
+    - pattern: await $REQ.formData()
+    - pattern: await $REQ.text()
+    - pattern: new URL($REQ.url).searchParams
+  pattern-sinks:
+  - patterns:
+    - pattern-either:
+      - pattern: fetch($U, ...)
+      - pattern: axios($U, ...)
+      - pattern: axios.$M($U, ...)
+      - pattern: got($U, ...)
+      - pattern: http.get($U, ...)
+      - pattern: https.get($U, ...)
+      - pattern: http.request($U, ...)
+      - pattern: https.request($U, ...)
+      - patterns:
+        - pattern: this.$FETCH($U, ...)
+        - metavariable-regex:
+            metavariable: $FETCH
+            regex: (?i).*(fetch|request|http|download|axios|ajax).*
+    - focus-metavariable: $U
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: path.basename(...)
+    - pattern: parseInt(...)
+    - pattern: Number(...)
+- id: classic-js-upload-to-code
+  languages:
+  - javascript
+  - typescript
+  severity: ERROR
+  message: Dato de un archivo subido llega a ejecución de código o plantillas
+  metadata:
+    cwe:
+    - CWE-94
+    llm_class: code_injection
+    source_kind: upload
+    confidence: MEDIUM
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: $REQ.file
+    - pattern: $REQ.files
+  pattern-sinks:
+  - pattern-either:
+    - pattern: eval(...)
+    - pattern: new Function(...)
+    - pattern: Function(...)
+    - pattern: vm.runInNewContext(...)
+    - pattern: vm.runInThisContext(...)
+    - pattern: new vm.Script(...)
+    - pattern: import($X)
+    - pattern: require($X)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: path.basename(...)
+    - pattern: parseInt(...)
+    - pattern: Number(...)
+- id: classic-js-upload-to-cmd
+  languages:
+  - javascript
+  - typescript
+  severity: ERROR
+  message: Dato de un archivo subido llega a un comando del sistema
+  metadata:
+    cwe:
+    - CWE-78
+    llm_class: code_injection
+    source_kind: upload
+    confidence: MEDIUM
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: $REQ.file
+    - pattern: $REQ.files
+  pattern-sinks:
+  - pattern-either:
+    - pattern: $CP.exec(...)
+    - pattern: $CP.execSync(...)
+    - pattern: $CP.spawn(...)
+    - pattern: $CP.spawnSync(...)
+    - pattern: $CP.execFile(...)
+    - pattern: exec(...)
+    - pattern: execSync(...)
+    - pattern: spawn(...)
+    - pattern: execa(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: path.basename(...)
+    - pattern: parseInt(...)
+    - pattern: Number(...)
+- id: classic-js-upload-to-path
+  languages:
+  - javascript
+  - typescript
+  severity: WARNING
+  message: Dato de un archivo subido llega a una ruta de archivo
+  metadata:
+    cwe:
+    - CWE-22
+    llm_class: path_traversal
+    source_kind: upload
+    confidence: MEDIUM
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: $REQ.file
+    - pattern: $REQ.files
+  pattern-sinks:
+  - pattern-either:
+    - pattern: fs.$F(...)
+    - pattern: fsp.$F(...)
+    - pattern: $RES.sendFile(...)
+    - pattern: $RES.download(...)
+    - pattern: readFile(...)
+    - pattern: writeFile(...)
+    - pattern: unlink(...)
+    - pattern: rm(...)
+    - pattern: createReadStream(...)
+    - pattern: createWriteStream(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: path.basename(...)
+    - pattern: parseInt(...)
+    - pattern: Number(...)
+- id: classic-js-upload-to-ssrf
+  languages:
+  - javascript
+  - typescript
+  severity: WARNING
+  message: Dato de un archivo subido llega a la URL de un request del servidor
+  metadata:
+    cwe:
+    - CWE-918
+    llm_class: ssrf
+    source_kind: upload
+    confidence: MEDIUM
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: $REQ.file
+    - pattern: $REQ.files
+  pattern-sinks:
+  - patterns:
+    - pattern-either:
+      - pattern: fetch($U, ...)
+      - pattern: axios($U, ...)
+      - pattern: axios.$M($U, ...)
+      - pattern: got($U, ...)
+      - pattern: http.get($U, ...)
+      - pattern: https.get($U, ...)
+      - pattern: http.request($U, ...)
+      - pattern: https.request($U, ...)
+      - patterns:
+        - pattern: this.$FETCH($U, ...)
+        - metavariable-regex:
+            metavariable: $FETCH
+            regex: (?i).*(fetch|request|http|download|axios|ajax).*
+    - focus-metavariable: $U
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: path.basename(...)
+    - pattern: parseInt(...)
+    - pattern: Number(...)
+- id: classic-js-config-to-code
+  languages:
+  - javascript
+  - typescript
+  severity: WARNING
+  message: Dato de configuración o entorno llega a ejecución de código o plantillas
+  metadata:
+    cwe:
+    - CWE-94
+    llm_class: code_injection
+    source_kind: config
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: JSON.parse(fs.readFileSync(...))
+    - pattern: JSON.parse(await fs.promises.readFile(...))
+    - pattern: yaml.load(...)
+    - pattern: YAML.parse(...)
+  pattern-sinks:
+  - pattern-either:
+    - pattern: eval(...)
+    - pattern: new Function(...)
+    - pattern: Function(...)
+    - pattern: vm.runInNewContext(...)
+    - pattern: vm.runInThisContext(...)
+    - pattern: new vm.Script(...)
+    - pattern: import($X)
+    - pattern: require($X)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: path.basename(...)
+    - pattern: parseInt(...)
+    - pattern: Number(...)
+- id: classic-js-config-to-cmd
+  languages:
+  - javascript
+  - typescript
+  severity: WARNING
+  message: Dato de configuración o entorno llega a un comando del sistema
+  metadata:
+    cwe:
+    - CWE-78
+    llm_class: code_injection
+    source_kind: config
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: JSON.parse(fs.readFileSync(...))
+    - pattern: JSON.parse(await fs.promises.readFile(...))
+    - pattern: yaml.load(...)
+    - pattern: YAML.parse(...)
+  pattern-sinks:
+  - pattern-either:
+    - pattern: $CP.exec(...)
+    - pattern: $CP.execSync(...)
+    - pattern: $CP.spawn(...)
+    - pattern: $CP.spawnSync(...)
+    - pattern: $CP.execFile(...)
+    - pattern: exec(...)
+    - pattern: execSync(...)
+    - pattern: spawn(...)
+    - pattern: execa(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: path.basename(...)
+    - pattern: parseInt(...)
+    - pattern: Number(...)
+- id: classic-js-config-to-path
+  languages:
+  - javascript
+  - typescript
+  severity: WARNING
+  message: Dato de configuración o entorno llega a una ruta de archivo
+  metadata:
+    cwe:
+    - CWE-22
+    llm_class: path_traversal
+    source_kind: config
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: JSON.parse(fs.readFileSync(...))
+    - pattern: JSON.parse(await fs.promises.readFile(...))
+    - pattern: yaml.load(...)
+    - pattern: YAML.parse(...)
+  pattern-sinks:
+  - pattern-either:
+    - pattern: fs.$F(...)
+    - pattern: fsp.$F(...)
+    - pattern: $RES.sendFile(...)
+    - pattern: $RES.download(...)
+    - pattern: readFile(...)
+    - pattern: writeFile(...)
+    - pattern: unlink(...)
+    - pattern: rm(...)
+    - pattern: createReadStream(...)
+    - pattern: createWriteStream(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: path.basename(...)
+    - pattern: parseInt(...)
+    - pattern: Number(...)
+- id: classic-js-config-to-ssrf
+  languages:
+  - javascript
+  - typescript
+  severity: WARNING
+  message: Dato de configuración o entorno llega a la URL de un request del servidor
+  metadata:
+    cwe:
+    - CWE-918
+    llm_class: ssrf
+    source_kind: config
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: JSON.parse(fs.readFileSync(...))
+    - pattern: JSON.parse(await fs.promises.readFile(...))
+    - pattern: yaml.load(...)
+    - pattern: YAML.parse(...)
+  pattern-sinks:
+  - patterns:
+    - pattern-either:
+      - pattern: fetch($U, ...)
+      - pattern: axios($U, ...)
+      - pattern: axios.$M($U, ...)
+      - pattern: got($U, ...)
+      - pattern: http.get($U, ...)
+      - pattern: https.get($U, ...)
+      - pattern: http.request($U, ...)
+      - pattern: https.request($U, ...)
+      - patterns:
+        - pattern: this.$FETCH($U, ...)
+        - metavariable-regex:
+            metavariable: $FETCH
+            regex: (?i).*(fetch|request|http|download|axios|ajax).*
+    - focus-metavariable: $U
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: path.basename(...)
+    - pattern: parseInt(...)
+    - pattern: Number(...)
+- id: classic-js-model-path-to-code
+  languages:
+  - javascript
+  - typescript
+  severity: WARNING
+  message: Dato de un nombre/ruta de modelo recibido desde afuera llega a ejecución de código o plantillas
+  metadata:
+    cwe:
+    - CWE-94
+    llm_class: code_injection
+    source_kind: model_path
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - patterns:
+    - pattern-either:
+      - pattern-inside: function $F(..., $P, ...) { ... }
+      - pattern-inside: async function $F(..., $P, ...) { ... }
+      - pattern-inside: class $C { ... $F(..., $P, ...) { ... } ... }
+      - pattern-inside: class $C { ... async $F(..., $P, ...) { ... } ... }
+      - pattern-inside: ($P, ...) => { ... }
+    - metavariable-regex:
+        metavariable: $P
+        regex: (?i)^(model|model_name|model_id|model_path|model_uri|repo_id|repo|pretrained_model_name_or_path|revision|checkpoint|checkpoint_path|ckpt|adapter|adapter_path|lora_path|weights|weights_path|bin_file|pt_filename|dataset|dataset_name|tokenizer_name)$
+    - focus-metavariable: $P
+  pattern-sinks:
+  - pattern-either:
+    - pattern: eval(...)
+    - pattern: new Function(...)
+    - pattern: Function(...)
+    - pattern: vm.runInNewContext(...)
+    - pattern: vm.runInThisContext(...)
+    - pattern: new vm.Script(...)
+    - pattern: import($X)
+    - pattern: require($X)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: path.basename(...)
+    - pattern: parseInt(...)
+    - pattern: Number(...)
+- id: classic-js-model-path-to-cmd
+  languages:
+  - javascript
+  - typescript
+  severity: WARNING
+  message: Dato de un nombre/ruta de modelo recibido desde afuera llega a un comando del sistema
+  metadata:
+    cwe:
+    - CWE-78
+    llm_class: code_injection
+    source_kind: model_path
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - patterns:
+    - pattern-either:
+      - pattern-inside: function $F(..., $P, ...) { ... }
+      - pattern-inside: async function $F(..., $P, ...) { ... }
+      - pattern-inside: class $C { ... $F(..., $P, ...) { ... } ... }
+      - pattern-inside: class $C { ... async $F(..., $P, ...) { ... } ... }
+      - pattern-inside: ($P, ...) => { ... }
+    - metavariable-regex:
+        metavariable: $P
+        regex: (?i)^(model|model_name|model_id|model_path|model_uri|repo_id|repo|pretrained_model_name_or_path|revision|checkpoint|checkpoint_path|ckpt|adapter|adapter_path|lora_path|weights|weights_path|bin_file|pt_filename|dataset|dataset_name|tokenizer_name)$
+    - focus-metavariable: $P
+  pattern-sinks:
+  - pattern-either:
+    - pattern: $CP.exec(...)
+    - pattern: $CP.execSync(...)
+    - pattern: $CP.spawn(...)
+    - pattern: $CP.spawnSync(...)
+    - pattern: $CP.execFile(...)
+    - pattern: exec(...)
+    - pattern: execSync(...)
+    - pattern: spawn(...)
+    - pattern: execa(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: path.basename(...)
+    - pattern: parseInt(...)
+    - pattern: Number(...)
+- id: classic-js-model-path-to-path
+  languages:
+  - javascript
+  - typescript
+  severity: WARNING
+  message: Dato de un nombre/ruta de modelo recibido desde afuera llega a una ruta de archivo
+  metadata:
+    cwe:
+    - CWE-22
+    llm_class: path_traversal
+    source_kind: model_path
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - patterns:
+    - pattern-either:
+      - pattern-inside: function $F(..., $P, ...) { ... }
+      - pattern-inside: async function $F(..., $P, ...) { ... }
+      - pattern-inside: class $C { ... $F(..., $P, ...) { ... } ... }
+      - pattern-inside: class $C { ... async $F(..., $P, ...) { ... } ... }
+      - pattern-inside: ($P, ...) => { ... }
+    - metavariable-regex:
+        metavariable: $P
+        regex: (?i)^(model|model_name|model_id|model_path|model_uri|repo_id|repo|pretrained_model_name_or_path|revision|checkpoint|checkpoint_path|ckpt|adapter|adapter_path|lora_path|weights|weights_path|bin_file|pt_filename|dataset|dataset_name|tokenizer_name)$
+    - focus-metavariable: $P
+  pattern-sinks:
+  - pattern-either:
+    - pattern: fs.$F(...)
+    - pattern: fsp.$F(...)
+    - pattern: $RES.sendFile(...)
+    - pattern: $RES.download(...)
+    - pattern: readFile(...)
+    - pattern: writeFile(...)
+    - pattern: unlink(...)
+    - pattern: rm(...)
+    - pattern: createReadStream(...)
+    - pattern: createWriteStream(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: path.basename(...)
+    - pattern: parseInt(...)
+    - pattern: Number(...)
+- id: classic-js-model-path-to-ssrf
+  languages:
+  - javascript
+  - typescript
+  severity: WARNING
+  message: Dato de un nombre/ruta de modelo recibido desde afuera llega a la URL de un request del servidor
+  metadata:
+    cwe:
+    - CWE-918
+    llm_class: ssrf
+    source_kind: model_path
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - patterns:
+    - pattern-either:
+      - pattern-inside: function $F(..., $P, ...) { ... }
+      - pattern-inside: async function $F(..., $P, ...) { ... }
+      - pattern-inside: class $C { ... $F(..., $P, ...) { ... } ... }
+      - pattern-inside: class $C { ... async $F(..., $P, ...) { ... } ... }
+      - pattern-inside: ($P, ...) => { ... }
+    - metavariable-regex:
+        metavariable: $P
+        regex: (?i)^(model|model_name|model_id|model_path|model_uri|repo_id|repo|pretrained_model_name_or_path|revision|checkpoint|checkpoint_path|ckpt|adapter|adapter_path|lora_path|weights|weights_path|bin_file|pt_filename|dataset|dataset_name|tokenizer_name)$
+    - focus-metavariable: $P
+  pattern-sinks:
+  - patterns:
+    - pattern-either:
+      - pattern: fetch($U, ...)
+      - pattern: axios($U, ...)
+      - pattern: axios.$M($U, ...)
+      - pattern: got($U, ...)
+      - pattern: http.get($U, ...)
+      - pattern: https.get($U, ...)
+      - pattern: http.request($U, ...)
+      - pattern: https.request($U, ...)
+      - patterns:
+        - pattern: this.$FETCH($U, ...)
+        - metavariable-regex:
+            metavariable: $FETCH
+            regex: (?i).*(fetch|request|http|download|axios|ajax).*
+    - focus-metavariable: $U
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: path.basename(...)
+    - pattern: parseInt(...)
+    - pattern: Number(...)
+- id: classic-js-api-arg-to-code
+  languages:
+  - javascript
+  - typescript
+  severity: WARNING
+  message: Dato de un argumento de una función pública llega a ejecución de código o plantillas
+  metadata:
+    cwe:
+    - CWE-94
+    llm_class: code_injection
+    source_kind: api_arg
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - patterns:
+    - pattern-either:
+      - pattern-inside: function $F(..., $P, ...) { ... }
+      - pattern-inside: async function $F(..., $P, ...) { ... }
+      - pattern-inside: class $C { ... $F(..., $P, ...) { ... } ... }
+      - pattern-inside: class $C { ... async $F(..., $P, ...) { ... } ... }
+      - pattern-inside: ($P, ...) => { ... }
+    - metavariable-regex:
+        metavariable: $P
+        regex: (?i)^(path|paths|file|files|filename|file_name|filepath|file_path|fname|dir|dirname|directory|folder|root|root_path|local_path|dst|dst_path|dest|destination|src|source|archive|url|urls|uri|link|href|endpoint|base_url|api_base|api_url|resource|image_url|image_source|code|command|cmd|script|expr|expression|formula|template|query|statement|serialized|payload|blob|module|module_name|module_path|cls_name|class_name|key|keys|name|field_type|type_str|item|value|data)$
+    - focus-metavariable: $P
+  pattern-sinks:
+  - pattern-either:
+    - pattern: eval(...)
+    - pattern: new Function(...)
+    - pattern: Function(...)
+    - pattern: vm.runInNewContext(...)
+    - pattern: vm.runInThisContext(...)
+    - pattern: new vm.Script(...)
+    - pattern: import($X)
+    - pattern: require($X)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: path.basename(...)
+    - pattern: parseInt(...)
+    - pattern: Number(...)
+- id: classic-js-api-arg-to-cmd
+  languages:
+  - javascript
+  - typescript
+  severity: WARNING
+  message: Dato de un argumento de una función pública llega a un comando del sistema
+  metadata:
+    cwe:
+    - CWE-78
+    llm_class: code_injection
+    source_kind: api_arg
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - patterns:
+    - pattern-either:
+      - pattern-inside: function $F(..., $P, ...) { ... }
+      - pattern-inside: async function $F(..., $P, ...) { ... }
+      - pattern-inside: class $C { ... $F(..., $P, ...) { ... } ... }
+      - pattern-inside: class $C { ... async $F(..., $P, ...) { ... } ... }
+      - pattern-inside: ($P, ...) => { ... }
+    - metavariable-regex:
+        metavariable: $P
+        regex: (?i)^(path|paths|file|files|filename|file_name|filepath|file_path|fname|dir|dirname|directory|folder|root|root_path|local_path|dst|dst_path|dest|destination|src|source|archive|url|urls|uri|link|href|endpoint|base_url|api_base|api_url|resource|image_url|image_source|code|command|cmd|script|expr|expression|formula|template|query|statement|serialized|payload|blob|module|module_name|module_path|cls_name|class_name|key|keys|name|field_type|type_str|item|value|data)$
+    - focus-metavariable: $P
+  pattern-sinks:
+  - pattern-either:
+    - pattern: $CP.exec(...)
+    - pattern: $CP.execSync(...)
+    - pattern: $CP.spawn(...)
+    - pattern: $CP.spawnSync(...)
+    - pattern: $CP.execFile(...)
+    - pattern: exec(...)
+    - pattern: execSync(...)
+    - pattern: spawn(...)
+    - pattern: execa(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: path.basename(...)
+    - pattern: parseInt(...)
+    - pattern: Number(...)
+- id: classic-js-api-arg-to-path
+  languages:
+  - javascript
+  - typescript
+  severity: WARNING
+  message: Dato de un argumento de una función pública llega a una ruta de archivo
+  metadata:
+    cwe:
+    - CWE-22
+    llm_class: path_traversal
+    source_kind: api_arg
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - patterns:
+    - pattern-either:
+      - pattern-inside: function $F(..., $P, ...) { ... }
+      - pattern-inside: async function $F(..., $P, ...) { ... }
+      - pattern-inside: class $C { ... $F(..., $P, ...) { ... } ... }
+      - pattern-inside: class $C { ... async $F(..., $P, ...) { ... } ... }
+      - pattern-inside: ($P, ...) => { ... }
+    - metavariable-regex:
+        metavariable: $P
+        regex: (?i)^(path|paths|file|files|filename|file_name|filepath|file_path|fname|dir|dirname|directory|folder|root|root_path|local_path|dst|dst_path|dest|destination|src|source|archive|url|urls|uri|link|href|endpoint|base_url|api_base|api_url|resource|image_url|image_source|code|command|cmd|script|expr|expression|formula|template|query|statement|serialized|payload|blob|module|module_name|module_path|cls_name|class_name|key|keys|name|field_type|type_str|item|value|data)$
+    - focus-metavariable: $P
+  pattern-sinks:
+  - pattern-either:
+    - pattern: fs.$F(...)
+    - pattern: fsp.$F(...)
+    - pattern: $RES.sendFile(...)
+    - pattern: $RES.download(...)
+    - pattern: readFile(...)
+    - pattern: writeFile(...)
+    - pattern: unlink(...)
+    - pattern: rm(...)
+    - pattern: createReadStream(...)
+    - pattern: createWriteStream(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: path.basename(...)
+    - pattern: parseInt(...)
+    - pattern: Number(...)
+- id: classic-js-api-arg-to-ssrf
+  languages:
+  - javascript
+  - typescript
+  severity: WARNING
+  message: Dato de un argumento de una función pública llega a la URL de un request del servidor
+  metadata:
+    cwe:
+    - CWE-918
+    llm_class: ssrf
+    source_kind: api_arg
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - patterns:
+    - pattern-either:
+      - pattern-inside: function $F(..., $P, ...) { ... }
+      - pattern-inside: async function $F(..., $P, ...) { ... }
+      - pattern-inside: class $C { ... $F(..., $P, ...) { ... } ... }
+      - pattern-inside: class $C { ... async $F(..., $P, ...) { ... } ... }
+      - pattern-inside: ($P, ...) => { ... }
+    - metavariable-regex:
+        metavariable: $P
+        regex: (?i)^(path|paths|file|files|filename|file_name|filepath|file_path|fname|dir|dirname|directory|folder|root|root_path|local_path|dst|dst_path|dest|destination|src|source|archive|url|urls|uri|link|href|endpoint|base_url|api_base|api_url|resource|image_url|image_source|code|command|cmd|script|expr|expression|formula|template|query|statement|serialized|payload|blob|module|module_name|module_path|cls_name|class_name|key|keys|name|field_type|type_str|item|value|data)$
+    - focus-metavariable: $P
+  pattern-sinks:
+  - patterns:
+    - pattern-either:
+      - pattern: fetch($U, ...)
+      - pattern: axios($U, ...)
+      - pattern: axios.$M($U, ...)
+      - pattern: got($U, ...)
+      - pattern: http.get($U, ...)
+      - pattern: https.get($U, ...)
+      - pattern: http.request($U, ...)
+      - pattern: https.request($U, ...)
+      - patterns:
+        - pattern: this.$FETCH($U, ...)
+        - metavariable-regex:
+            metavariable: $FETCH
+            regex: (?i).*(fetch|request|http|download|axios|ajax).*
+    - focus-metavariable: $U
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: path.basename(...)
+    - pattern: parseInt(...)
+    - pattern: Number(...)
+- id: classic-js-sink-dynamic-code
+  languages:
+  - javascript
+  - typescript
+  severity: WARNING
+  message: Sumidero peligroso con un argumento no literal (dynamic-code); revisar de dónde viene el dato
+  metadata:
+    cwe:
+    - CWE-94
+    llm_class: code_injection
+    source_kind: pattern
+    confidence: LOW
+    family: classic
+  patterns:
+  - pattern-either:
+    - pattern: eval($X)
+    - pattern: new Function(...)
+    - pattern: vm.runInNewContext($X, ...)
+    - pattern: vm.runInThisContext($X, ...)
+  - pattern-not: eval("...")

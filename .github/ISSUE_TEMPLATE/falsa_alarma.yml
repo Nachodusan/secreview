@@ -1,0 +1,88 @@
+name: Falsa alarma
+description: secreview marcó algo que no era un problema.
+title: "Falsa alarma: "
+labels: ["falsa-alarma"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias. Cada falsa alarma reportada es un caso real para medir y corregir.
+
+        **Cuidá tu código:** pegá el fragmento más chico que reproduzca el caso y nunca claves,
+        tokens ni datos de clientes. Si no podés mostrar código, completá el resto igual.
+  - type: input
+    id: regla
+    attributes:
+      label: Regla que marcó
+      description: El `rule_id` del hallazgo, tal como viene en la respuesta.
+    validations:
+      required: true
+  - type: input
+    id: cwe
+    attributes:
+      label: CWE
+      placeholder: CWE-89
+    validations:
+      required: true
+  - type: dropdown
+    id: lenguaje
+    attributes:
+      label: Lenguaje
+      options:
+        - Python
+        - JavaScript
+        - TypeScript
+        - Java
+        - Otro
+    validations:
+      required: true
+  - type: dropdown
+    id: veredicto
+    attributes:
+      label: Veredicto que traía el hallazgo
+      description: El campo `verdict`. Si no esperaste a `review_status`, es el de las reglas.
+      options:
+        - exploitable
+        - uncertain
+        - otro (aclaralo abajo)
+        - no lo sé
+    validations:
+      required: true
+  - type: dropdown
+    id: semaforo
+    attributes:
+      label: Qué decía el semáforo
+      description: El campo `gate.decision`.
+      options:
+        - block
+        - review
+        - otro (aclaralo abajo)
+        - no lo sé
+  - type: textarea
+    id: por_que
+    attributes:
+      label: Por qué no es un problema
+      description: Qué hace que ese código sea seguro. Por ejemplo, de dónde viene el dato o qué lo valida antes.
+    validations:
+      required: true
+  - type: textarea
+    id: fragmento
+    attributes:
+      label: Fragmento mínimo (opcional)
+      description: El código más chico que hace saltar la regla. Cambiá los nombres si hace falta.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Versión de secreview
+      description: La salida de `git rev-parse --short HEAD` en la carpeta donde lo clonaste.
+    validations:
+      required: true
+  - type: dropdown
+    id: modelo
+    attributes:
+      label: ¿Tenías el modelo local andando?
+      options:
+        - Sí
+        - No, sólo reglas
+        - No lo sé

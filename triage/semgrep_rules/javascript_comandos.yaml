@@ -1,0 +1,785 @@
+# Inyección de comandos en JavaScript/TypeScript: un parámetro que llega al texto de un comando
+# que se ejecuta con un shell. PRENDIDA el 2026-12-07 por decisión del usuario (D-091).
+#
+# GENERADO por triage/gen_js_comando_de_shell.py: no editar a mano. Para cambiarlo:
+#     .venv/bin/python -m triage.gen_js_comando_de_shell
+#
+# Qué se midió antes de prenderla: en desarrollo, 14 de 24 casos por línea contra 6 (D-088); a
+# ciegas, en el holdout congelado para esto, TypeScript con shell de 1 a 4 de 7, sin perder ningún
+# caso y sin tocar Python; con tres casos de diferencia no se distingue del azar (D-090).
+#
+# Qué NO hace, medido: no reconoce el código arreglado con una guarda (sigue avisando, D-086); no
+# ve comandos que pasan por un envoltorio de terceros ni `execFile`/`spawn` sin shell.
+rules:
+- id: js-parametro-a-comando-de-shell
+  languages:
+  - js
+  - ts
+  severity: WARNING
+  message: Un parámetro de la función llega al texto de un comando que se ejecuta con un shell
+  metadata:
+    cwe:
+    - 'CWE-78: OS Command Injection'
+    confidence: LOW
+    source_kind: api_arg
+  mode: taint
+  pattern-sources:
+  - patterns:
+    - pattern-either:
+      - pattern-inside: function $F(..., $P, ...) { ... }
+      - pattern-inside: function (..., $P, ...) { ... }
+      - pattern-inside: class $C { ... $F(..., $P, ...) { ... } ... }
+      - pattern-inside: (..., $P, ...) => { ... }
+      - pattern-inside: (..., $P, ...) => $CUERPO
+      - pattern-inside: function $F(..., {..., $P, ...}, ...) { ... }
+      - pattern-inside: function (..., {..., $P, ...}, ...) { ... }
+      - pattern-inside: class $C { ... $F(..., {..., $P, ...}, ...) { ... } ... }
+      - pattern-inside: (..., {..., $P, ...}, ...) => { ... }
+      - pattern-inside: (..., {..., $P, ...}, ...) => $CUERPO
+    - focus-metavariable: $P
+  pattern-sinks:
+  - patterns:
+    - pattern-either:
+      - patterns:
+        - pattern: child_process.$FN($CMD, ...)
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(exec|execSync)$
+      - patterns:
+        - pattern: require("$M").$FN($CMD, ...)
+        - metavariable-regex:
+            metavariable: $M
+            regex: ^(node:)?child_process$
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(exec|execSync)$
+      - patterns:
+        - pattern-either:
+          - pattern-inside: 'import { ..., $FN, ... } from "$M";
+
+              ...
+
+              '
+          - pattern-inside: '{..., $FN, ...} = require("$M");
+
+              ...
+
+              '
+        - metavariable-regex:
+            metavariable: $M
+            regex: ^(node:)?child_process$
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(exec|execSync)$
+        - pattern: $FN($CMD, ...)
+      - patterns:
+        - pattern-either:
+          - pattern-inside: 'import { ..., $FN as $E, ... } from "$M";
+
+              ...
+
+              '
+          - pattern-inside: '{..., $FN: $E, ...} = require("$M");
+
+              ...
+
+              '
+          - pattern-inside: '$E = require("$M").$FN;
+
+              ...
+
+              '
+        - metavariable-regex:
+            metavariable: $M
+            regex: ^(node:)?child_process$
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(exec|execSync)$
+        - pattern: $E($CMD, ...)
+      - patterns:
+        - pattern-inside: '$E = child_process.$FN;
+
+            ...
+
+            '
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(exec|execSync)$
+        - pattern: $E($CMD, ...)
+      - patterns:
+        - pattern-either:
+          - pattern-inside: 'import $CP from "$M";
+
+              ...
+
+              '
+          - pattern-inside: 'import * as $CP from "$M";
+
+              ...
+
+              '
+          - pattern-inside: '$CP = require("$M");
+
+              ...
+
+              '
+        - metavariable-regex:
+            metavariable: $M
+            regex: ^(node:)?child_process$
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(exec|execSync)$
+        - pattern: $CP.$FN($CMD, ...)
+      - patterns:
+        - pattern-either:
+          - pattern-inside: 'import $CP from "$M";
+
+              ...
+
+              '
+          - pattern-inside: 'import * as $CP from "$M";
+
+              ...
+
+              '
+          - pattern-inside: '$CP = require("$M");
+
+              ...
+
+              '
+        - metavariable-regex:
+            metavariable: $M
+            regex: ^(node:)?child_process$
+        - pattern-inside: '$E = $CP.$FN;
+
+            ...
+
+            '
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(exec|execSync)$
+        - pattern: $E($CMD, ...)
+      - patterns:
+        - pattern-inside: '{..., $FN, ...} = child_process;
+
+            ...
+
+            '
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(exec|execSync)$
+        - pattern: $FN($CMD, ...)
+      - patterns:
+        - pattern-inside: '{..., $FN: $E, ...} = child_process;
+
+            ...
+
+            '
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(exec|execSync)$
+        - pattern: $E($CMD, ...)
+      - patterns:
+        - pattern-either:
+          - pattern-inside: 'import $CP from "$M";
+
+              ...
+
+              '
+          - pattern-inside: 'import * as $CP from "$M";
+
+              ...
+
+              '
+          - pattern-inside: '$CP = require("$M");
+
+              ...
+
+              '
+        - metavariable-regex:
+            metavariable: $M
+            regex: ^(node:)?child_process$
+        - pattern-either:
+          - pattern-inside: '{..., $FN, ...} = $CP;
+
+              ...
+
+              '
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(exec|execSync)$
+        - pattern: $FN($CMD, ...)
+      - patterns:
+        - pattern-either:
+          - pattern-inside: 'import $CP from "$M";
+
+              ...
+
+              '
+          - pattern-inside: 'import * as $CP from "$M";
+
+              ...
+
+              '
+          - pattern-inside: '$CP = require("$M");
+
+              ...
+
+              '
+        - metavariable-regex:
+            metavariable: $M
+            regex: ^(node:)?child_process$
+        - pattern-either:
+          - pattern-inside: '{..., $FN: $E, ...} = $CP;
+
+              ...
+
+              '
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(exec|execSync)$
+        - pattern: $E($CMD, ...)
+      - patterns:
+        - pattern-either:
+          - pattern-either:
+            - pattern-inside: '$ALIAS = promisify(child_process.exec);
+
+                ...
+
+                '
+            - pattern-inside: '$ALIAS = $U.promisify(child_process.exec);
+
+                ...
+
+                '
+          - patterns:
+            - pattern-either:
+              - pattern-inside: '$ALIAS = promisify(require("$M").exec);
+
+                  ...
+
+                  '
+              - pattern-inside: '$ALIAS = $U.promisify(require("$M").exec);
+
+                  ...
+
+                  '
+            - metavariable-regex:
+                metavariable: $M
+                regex: ^(node:)?child_process$
+          - patterns:
+            - pattern-either:
+              - pattern-inside: 'import { ..., exec, ... } from "$M";
+
+                  ...
+
+                  '
+              - pattern-inside: '{..., exec, ...} = require("$M");
+
+                  ...
+
+                  '
+            - metavariable-regex:
+                metavariable: $M
+                regex: ^(node:)?child_process$
+            - pattern-either:
+              - pattern-inside: '$ALIAS = promisify(exec);
+
+                  ...
+
+                  '
+              - pattern-inside: '$ALIAS = $U.promisify(exec);
+
+                  ...
+
+                  '
+          - patterns:
+            - pattern-either:
+              - pattern-inside: 'import $CP from "$M";
+
+                  ...
+
+                  '
+              - pattern-inside: 'import * as $CP from "$M";
+
+                  ...
+
+                  '
+              - pattern-inside: '$CP = require("$M");
+
+                  ...
+
+                  '
+            - metavariable-regex:
+                metavariable: $M
+                regex: ^(node:)?child_process$
+            - pattern-either:
+              - pattern-inside: '$ALIAS = promisify($CP.exec);
+
+                  ...
+
+                  '
+              - pattern-inside: '$ALIAS = $U.promisify($CP.exec);
+
+                  ...
+
+                  '
+          - patterns:
+            - pattern-inside: '{..., exec, ...} = child_process;
+
+                ...
+
+                '
+            - pattern-either:
+              - pattern-inside: '$ALIAS = promisify(exec);
+
+                  ...
+
+                  '
+              - pattern-inside: '$ALIAS = $U.promisify(exec);
+
+                  ...
+
+                  '
+          - patterns:
+            - pattern-either:
+              - pattern-inside: 'import $CP from "$M";
+
+                  ...
+
+                  '
+              - pattern-inside: 'import * as $CP from "$M";
+
+                  ...
+
+                  '
+              - pattern-inside: '$CP = require("$M");
+
+                  ...
+
+                  '
+            - metavariable-regex:
+                metavariable: $M
+                regex: ^(node:)?child_process$
+            - pattern-inside: '{..., exec, ...} = $CP;
+
+                ...
+
+                '
+            - pattern-either:
+              - pattern-inside: '$ALIAS = promisify(exec);
+
+                  ...
+
+                  '
+              - pattern-inside: '$ALIAS = $U.promisify(exec);
+
+                  ...
+
+                  '
+        - pattern: $ALIAS($CMD, ...)
+      - patterns:
+        - pattern: 'child_process.$FN($CMD, ..., {..., shell: true, ...}, ...)'
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(spawn|spawnSync|execFile|execFileSync)$
+      - patterns:
+        - pattern: 'require("$M").$FN($CMD, ..., {..., shell: true, ...}, ...)'
+        - metavariable-regex:
+            metavariable: $M
+            regex: ^(node:)?child_process$
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(spawn|spawnSync|execFile|execFileSync)$
+      - patterns:
+        - pattern-either:
+          - pattern-inside: 'import { ..., $FN, ... } from "$M";
+
+              ...
+
+              '
+          - pattern-inside: '{..., $FN, ...} = require("$M");
+
+              ...
+
+              '
+        - metavariable-regex:
+            metavariable: $M
+            regex: ^(node:)?child_process$
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(spawn|spawnSync|execFile|execFileSync)$
+        - pattern: '$FN($CMD, ..., {..., shell: true, ...}, ...)'
+      - patterns:
+        - pattern-either:
+          - pattern-inside: 'import { ..., $FN as $E, ... } from "$M";
+
+              ...
+
+              '
+          - pattern-inside: '{..., $FN: $E, ...} = require("$M");
+
+              ...
+
+              '
+          - pattern-inside: '$E = require("$M").$FN;
+
+              ...
+
+              '
+        - metavariable-regex:
+            metavariable: $M
+            regex: ^(node:)?child_process$
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(spawn|spawnSync|execFile|execFileSync)$
+        - pattern: '$E($CMD, ..., {..., shell: true, ...}, ...)'
+      - patterns:
+        - pattern-inside: '$E = child_process.$FN;
+
+            ...
+
+            '
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(spawn|spawnSync|execFile|execFileSync)$
+        - pattern: '$E($CMD, ..., {..., shell: true, ...}, ...)'
+      - patterns:
+        - pattern-either:
+          - pattern-inside: 'import $CP from "$M";
+
+              ...
+
+              '
+          - pattern-inside: 'import * as $CP from "$M";
+
+              ...
+
+              '
+          - pattern-inside: '$CP = require("$M");
+
+              ...
+
+              '
+        - metavariable-regex:
+            metavariable: $M
+            regex: ^(node:)?child_process$
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(spawn|spawnSync|execFile|execFileSync)$
+        - pattern: '$CP.$FN($CMD, ..., {..., shell: true, ...}, ...)'
+      - patterns:
+        - pattern-either:
+          - pattern-inside: 'import $CP from "$M";
+
+              ...
+
+              '
+          - pattern-inside: 'import * as $CP from "$M";
+
+              ...
+
+              '
+          - pattern-inside: '$CP = require("$M");
+
+              ...
+
+              '
+        - metavariable-regex:
+            metavariable: $M
+            regex: ^(node:)?child_process$
+        - pattern-inside: '$E = $CP.$FN;
+
+            ...
+
+            '
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(spawn|spawnSync|execFile|execFileSync)$
+        - pattern: '$E($CMD, ..., {..., shell: true, ...}, ...)'
+      - patterns:
+        - pattern-inside: '{..., $FN, ...} = child_process;
+
+            ...
+
+            '
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(spawn|spawnSync|execFile|execFileSync)$
+        - pattern: '$FN($CMD, ..., {..., shell: true, ...}, ...)'
+      - patterns:
+        - pattern-inside: '{..., $FN: $E, ...} = child_process;
+
+            ...
+
+            '
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(spawn|spawnSync|execFile|execFileSync)$
+        - pattern: '$E($CMD, ..., {..., shell: true, ...}, ...)'
+      - patterns:
+        - pattern-either:
+          - pattern-inside: 'import $CP from "$M";
+
+              ...
+
+              '
+          - pattern-inside: 'import * as $CP from "$M";
+
+              ...
+
+              '
+          - pattern-inside: '$CP = require("$M");
+
+              ...
+
+              '
+        - metavariable-regex:
+            metavariable: $M
+            regex: ^(node:)?child_process$
+        - pattern-either:
+          - pattern-inside: '{..., $FN, ...} = $CP;
+
+              ...
+
+              '
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(spawn|spawnSync|execFile|execFileSync)$
+        - pattern: '$FN($CMD, ..., {..., shell: true, ...}, ...)'
+      - patterns:
+        - pattern-either:
+          - pattern-inside: 'import $CP from "$M";
+
+              ...
+
+              '
+          - pattern-inside: 'import * as $CP from "$M";
+
+              ...
+
+              '
+          - pattern-inside: '$CP = require("$M");
+
+              ...
+
+              '
+        - metavariable-regex:
+            metavariable: $M
+            regex: ^(node:)?child_process$
+        - pattern-either:
+          - pattern-inside: '{..., $FN: $E, ...} = $CP;
+
+              ...
+
+              '
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(spawn|spawnSync|execFile|execFileSync)$
+        - pattern: '$E($CMD, ..., {..., shell: true, ...}, ...)'
+      - patterns:
+        - pattern: 'child_process.$FN($X, $CMD, ..., {..., shell: true, ...}, ...)'
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(spawn|spawnSync|execFile|execFileSync)$
+      - patterns:
+        - pattern: 'require("$M").$FN($X, $CMD, ..., {..., shell: true, ...}, ...)'
+        - metavariable-regex:
+            metavariable: $M
+            regex: ^(node:)?child_process$
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(spawn|spawnSync|execFile|execFileSync)$
+      - patterns:
+        - pattern-either:
+          - pattern-inside: 'import { ..., $FN, ... } from "$M";
+
+              ...
+
+              '
+          - pattern-inside: '{..., $FN, ...} = require("$M");
+
+              ...
+
+              '
+        - metavariable-regex:
+            metavariable: $M
+            regex: ^(node:)?child_process$
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(spawn|spawnSync|execFile|execFileSync)$
+        - pattern: '$FN($X, $CMD, ..., {..., shell: true, ...}, ...)'
+      - patterns:
+        - pattern-either:
+          - pattern-inside: 'import { ..., $FN as $E, ... } from "$M";
+
+              ...
+
+              '
+          - pattern-inside: '{..., $FN: $E, ...} = require("$M");
+
+              ...
+
+              '
+          - pattern-inside: '$E = require("$M").$FN;
+
+              ...
+
+              '
+        - metavariable-regex:
+            metavariable: $M
+            regex: ^(node:)?child_process$
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(spawn|spawnSync|execFile|execFileSync)$
+        - pattern: '$E($X, $CMD, ..., {..., shell: true, ...}, ...)'
+      - patterns:
+        - pattern-inside: '$E = child_process.$FN;
+
+            ...
+
+            '
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(spawn|spawnSync|execFile|execFileSync)$
+        - pattern: '$E($X, $CMD, ..., {..., shell: true, ...}, ...)'
+      - patterns:
+        - pattern-either:
+          - pattern-inside: 'import $CP from "$M";
+
+              ...
+
+              '
+          - pattern-inside: 'import * as $CP from "$M";
+
+              ...
+
+              '
+          - pattern-inside: '$CP = require("$M");
+
+              ...
+
+              '
+        - metavariable-regex:
+            metavariable: $M
+            regex: ^(node:)?child_process$
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(spawn|spawnSync|execFile|execFileSync)$
+        - pattern: '$CP.$FN($X, $CMD, ..., {..., shell: true, ...}, ...)'
+      - patterns:
+        - pattern-either:
+          - pattern-inside: 'import $CP from "$M";
+
+              ...
+
+              '
+          - pattern-inside: 'import * as $CP from "$M";
+
+              ...
+
+              '
+          - pattern-inside: '$CP = require("$M");
+
+              ...
+
+              '
+        - metavariable-regex:
+            metavariable: $M
+            regex: ^(node:)?child_process$
+        - pattern-inside: '$E = $CP.$FN;
+
+            ...
+
+            '
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(spawn|spawnSync|execFile|execFileSync)$
+        - pattern: '$E($X, $CMD, ..., {..., shell: true, ...}, ...)'
+      - patterns:
+        - pattern-inside: '{..., $FN, ...} = child_process;
+
+            ...
+
+            '
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(spawn|spawnSync|execFile|execFileSync)$
+        - pattern: '$FN($X, $CMD, ..., {..., shell: true, ...}, ...)'
+      - patterns:
+        - pattern-inside: '{..., $FN: $E, ...} = child_process;
+
+            ...
+
+            '
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(spawn|spawnSync|execFile|execFileSync)$
+        - pattern: '$E($X, $CMD, ..., {..., shell: true, ...}, ...)'
+      - patterns:
+        - pattern-either:
+          - pattern-inside: 'import $CP from "$M";
+
+              ...
+
+              '
+          - pattern-inside: 'import * as $CP from "$M";
+
+              ...
+
+              '
+          - pattern-inside: '$CP = require("$M");
+
+              ...
+
+              '
+        - metavariable-regex:
+            metavariable: $M
+            regex: ^(node:)?child_process$
+        - pattern-either:
+          - pattern-inside: '{..., $FN, ...} = $CP;
+
+              ...
+
+              '
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(spawn|spawnSync|execFile|execFileSync)$
+        - pattern: '$FN($X, $CMD, ..., {..., shell: true, ...}, ...)'
+      - patterns:
+        - pattern-either:
+          - pattern-inside: 'import $CP from "$M";
+
+              ...
+
+              '
+          - pattern-inside: 'import * as $CP from "$M";
+
+              ...
+
+              '
+          - pattern-inside: '$CP = require("$M");
+
+              ...
+
+              '
+        - metavariable-regex:
+            metavariable: $M
+            regex: ^(node:)?child_process$
+        - pattern-either:
+          - pattern-inside: '{..., $FN: $E, ...} = $CP;
+
+              ...
+
+              '
+        - metavariable-regex:
+            metavariable: $FN
+            regex: ^(spawn|spawnSync|execFile|execFileSync)$
+        - pattern: '$E($X, $CMD, ..., {..., shell: true, ...}, ...)'
+    - focus-metavariable: $CMD
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: path.basename(...)
+    - pattern: parseInt(...)
+    - pattern: Number(...)
+    - pattern: $PROC.pid

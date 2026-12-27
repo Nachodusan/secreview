@@ -1,0 +1,1682 @@
+# GENERADO por gen_classic.py: no editar a mano. Flujo clásico (fuente no LLM -> sumidero).
+# Recall alto y precisión baja a propósito: el modelo decide después.
+rules:
+- id: classic-py-http-param-to-code
+  languages:
+  - python
+  severity: ERROR
+  message: Dato de un parámetro HTTP llega a ejecución de código o plantillas
+  metadata:
+    cwe:
+    - CWE-94
+    llm_class: code_injection
+    source_kind: http_param
+    confidence: MEDIUM
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: flask.request.$ATTR
+    - pattern: flask.request.$ATTR.get(...)
+    - pattern: flask.request.get_json(...)
+    - pattern: request.args
+    - pattern: request.form
+    - pattern: request.values
+    - pattern: request.json
+    - pattern: request.get_json(...)
+    - pattern: request.args.get(...)
+    - pattern: request.form.get(...)
+    - pattern: $REQ.query_params
+    - pattern: $REQ.path_params
+    - pattern: $REQ.match_info
+    - pattern: await $REQ.json()
+    - pattern: await $REQ.form()
+    - pattern: await $REQ.post()
+    - pattern: await $REQ.body()
+    - pattern: $REQ.headers
+    - patterns:
+      - pattern-inside: '@$APP.$METHOD(...)
+
+          def $F(..., $P, ...): ...'
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(get|post|put|patch|delete|route|websocket|api_route)$
+      - focus-metavariable: $P
+    - patterns:
+      - pattern-inside: '@$APP.$METHOD(...)
+
+          async def $F(..., $P, ...): ...'
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(get|post|put|patch|delete|route|websocket|api_route)$
+      - focus-metavariable: $P
+  pattern-sinks:
+  - pattern-either:
+    - pattern: eval(...)
+    - pattern: exec(...)
+    - pattern: compile(...)
+    - pattern: importlib.import_module(...)
+    - pattern: importlib.util.spec_from_file_location(...)
+    - pattern: __import__(...)
+    - pattern: get_class_from_dynamic_module(...)
+    - pattern: try_get_class_from_dynamic_module(...)
+    - pattern: jinja2.Template(...)
+    - pattern: Template(...)
+    - pattern: jinja2.Environment(...).from_string(...)
+    - pattern: Environment(...).from_string(...)
+    - patterns:
+      - pattern: $ENV.from_string(...)
+      - pattern-not-inside: SandboxedEnvironment(...).from_string(...)
+      - pattern-not-inside: ImmutableSandboxedEnvironment(...).from_string(...)
+    - pattern: $REPL.run(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+- id: classic-py-http-param-to-cmd
+  languages:
+  - python
+  severity: ERROR
+  message: Dato de un parámetro HTTP llega a un comando del sistema
+  metadata:
+    cwe:
+    - CWE-78
+    llm_class: code_injection
+    source_kind: http_param
+    confidence: MEDIUM
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: flask.request.$ATTR
+    - pattern: flask.request.$ATTR.get(...)
+    - pattern: flask.request.get_json(...)
+    - pattern: request.args
+    - pattern: request.form
+    - pattern: request.values
+    - pattern: request.json
+    - pattern: request.get_json(...)
+    - pattern: request.args.get(...)
+    - pattern: request.form.get(...)
+    - pattern: $REQ.query_params
+    - pattern: $REQ.path_params
+    - pattern: $REQ.match_info
+    - pattern: await $REQ.json()
+    - pattern: await $REQ.form()
+    - pattern: await $REQ.post()
+    - pattern: await $REQ.body()
+    - pattern: $REQ.headers
+    - patterns:
+      - pattern-inside: '@$APP.$METHOD(...)
+
+          def $F(..., $P, ...): ...'
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(get|post|put|patch|delete|route|websocket|api_route)$
+      - focus-metavariable: $P
+    - patterns:
+      - pattern-inside: '@$APP.$METHOD(...)
+
+          async def $F(..., $P, ...): ...'
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(get|post|put|patch|delete|route|websocket|api_route)$
+      - focus-metavariable: $P
+  pattern-sinks:
+  - pattern-either:
+    - pattern: subprocess.$F(...)
+    - pattern: os.system(...)
+    - pattern: os.popen(...)
+    - pattern: Popen(...)
+    - pattern: check_call(...)
+    - pattern: check_output(...)
+    - pattern: asyncio.create_subprocess_shell(...)
+    - pattern: asyncio.create_subprocess_exec(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+- id: classic-py-http-param-to-path
+  languages:
+  - python
+  severity: WARNING
+  message: Dato de un parámetro HTTP llega a una ruta de archivo
+  metadata:
+    cwe:
+    - CWE-22
+    llm_class: path_traversal
+    source_kind: http_param
+    confidence: MEDIUM
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: flask.request.$ATTR
+    - pattern: flask.request.$ATTR.get(...)
+    - pattern: flask.request.get_json(...)
+    - pattern: request.args
+    - pattern: request.form
+    - pattern: request.values
+    - pattern: request.json
+    - pattern: request.get_json(...)
+    - pattern: request.args.get(...)
+    - pattern: request.form.get(...)
+    - pattern: $REQ.query_params
+    - pattern: $REQ.path_params
+    - pattern: $REQ.match_info
+    - pattern: await $REQ.json()
+    - pattern: await $REQ.form()
+    - pattern: await $REQ.post()
+    - pattern: await $REQ.body()
+    - pattern: $REQ.headers
+    - patterns:
+      - pattern-inside: '@$APP.$METHOD(...)
+
+          def $F(..., $P, ...): ...'
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(get|post|put|patch|delete|route|websocket|api_route)$
+      - focus-metavariable: $P
+    - patterns:
+      - pattern-inside: '@$APP.$METHOD(...)
+
+          async def $F(..., $P, ...): ...'
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(get|post|put|patch|delete|route|websocket|api_route)$
+      - focus-metavariable: $P
+  pattern-sinks:
+  - pattern-either:
+    - pattern: open(...)
+    - pattern: io.open(...)
+    - pattern: $P.open(...)
+    - pattern: $P.read_bytes()
+    - pattern: $P.read_text(...)
+    - pattern: $P.write_bytes(...)
+    - pattern: $P.write_text(...)
+    - pattern: $P.glob(...)
+    - pattern: $P.rglob(...)
+    - pattern: send_file(...)
+    - pattern: send_from_directory(...)
+    - pattern: FileResponse(...)
+    - pattern: shutil.$F(...)
+    - pattern: os.remove(...)
+    - pattern: os.unlink(...)
+    - pattern: os.rename(...)
+    - pattern: os.makedirs(...)
+    - pattern: os.listdir(...)
+    - pattern: glob.glob(...)
+    - pattern: $I.save(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+- id: classic-py-http-param-to-ssrf
+  languages:
+  - python
+  severity: WARNING
+  message: Dato de un parámetro HTTP llega a la URL de un request del servidor
+  metadata:
+    cwe:
+    - CWE-918
+    llm_class: ssrf
+    source_kind: http_param
+    confidence: MEDIUM
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: flask.request.$ATTR
+    - pattern: flask.request.$ATTR.get(...)
+    - pattern: flask.request.get_json(...)
+    - pattern: request.args
+    - pattern: request.form
+    - pattern: request.values
+    - pattern: request.json
+    - pattern: request.get_json(...)
+    - pattern: request.args.get(...)
+    - pattern: request.form.get(...)
+    - pattern: $REQ.query_params
+    - pattern: $REQ.path_params
+    - pattern: $REQ.match_info
+    - pattern: await $REQ.json()
+    - pattern: await $REQ.form()
+    - pattern: await $REQ.post()
+    - pattern: await $REQ.body()
+    - pattern: $REQ.headers
+    - patterns:
+      - pattern-inside: '@$APP.$METHOD(...)
+
+          def $F(..., $P, ...): ...'
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(get|post|put|patch|delete|route|websocket|api_route)$
+      - focus-metavariable: $P
+    - patterns:
+      - pattern-inside: '@$APP.$METHOD(...)
+
+          async def $F(..., $P, ...): ...'
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(get|post|put|patch|delete|route|websocket|api_route)$
+      - focus-metavariable: $P
+  pattern-sinks:
+  - patterns:
+    - pattern-either:
+      - pattern: requests.$M($U, ...)
+      - pattern: requests.request($METHOD, $U, ...)
+      - pattern: httpx.$M($U, ...)
+      - pattern: urllib.request.urlopen($U, ...)
+      - pattern: urlopen($U, ...)
+      - pattern: urlretrieve($U, ...)
+      - patterns:
+        - pattern: $CLIENT.get($U, ...)
+        - metavariable-regex:
+            metavariable: $CLIENT
+            regex: (?i)^(.*\.)?\w*(client|session|request|http|urllib|fetch|download|browser|scrap|crawl|spider|curl)\w*(\(.*\))?$
+      - patterns:
+        - pattern: $CLIENT.get($U, ...)
+        - pattern-either:
+          - pattern-inside: '$CLIENT = requests.Session(...)
+
+              ...'
+          - pattern-inside: "with requests.Session(...) as $CLIENT:\n    ..."
+          - pattern-inside: "async with requests.Session(...) as $CLIENT:\n    ..."
+          - pattern-inside: '$CLIENT = httpx.Client(...)
+
+              ...'
+          - pattern-inside: "with httpx.Client(...) as $CLIENT:\n    ..."
+          - pattern-inside: "async with httpx.Client(...) as $CLIENT:\n    ..."
+          - pattern-inside: '$CLIENT = httpx.AsyncClient(...)
+
+              ...'
+          - pattern-inside: "with httpx.AsyncClient(...) as $CLIENT:\n    ..."
+          - pattern-inside: "async with httpx.AsyncClient(...) as $CLIENT:\n    ..."
+          - pattern-inside: '$CLIENT = aiohttp.ClientSession(...)
+
+              ...'
+          - pattern-inside: "with aiohttp.ClientSession(...) as $CLIENT:\n    ..."
+          - pattern-inside: "async with aiohttp.ClientSession(...) as $CLIENT:\n    ..."
+      - pattern: $CLIENT.post($U, ...)
+      - pattern: $CLIENT.request($METHOD, $U, ...)
+      - pattern: $CLIENT.stream($METHOD, $U, ...)
+      - pattern: $WRAPPER.aget($U, ...)
+      - pattern: AsyncHtmlLoader($U, ...)
+      - pattern: WebBaseLoader($U, ...)
+    - pattern-not: $D.get($K, $V)
+    - focus-metavariable: $U
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+  - patterns:
+    - pattern: $URL
+    - metavariable-regex:
+        metavariable: $URL
+        regex: ^f?['"][A-Za-z][A-Za-z0-9+.\-]*://[^{'"]+/
+- id: classic-py-http-param-to-deser
+  languages:
+  - python
+  severity: ERROR
+  message: Dato de un parámetro HTTP llega a un deserializador inseguro
+  metadata:
+    cwe:
+    - CWE-502
+    llm_class: deserialization
+    source_kind: http_param
+    confidence: MEDIUM
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: flask.request.$ATTR
+    - pattern: flask.request.$ATTR.get(...)
+    - pattern: flask.request.get_json(...)
+    - pattern: request.args
+    - pattern: request.form
+    - pattern: request.values
+    - pattern: request.json
+    - pattern: request.get_json(...)
+    - pattern: request.args.get(...)
+    - pattern: request.form.get(...)
+    - pattern: $REQ.query_params
+    - pattern: $REQ.path_params
+    - pattern: $REQ.match_info
+    - pattern: await $REQ.json()
+    - pattern: await $REQ.form()
+    - pattern: await $REQ.post()
+    - pattern: await $REQ.body()
+    - pattern: $REQ.headers
+    - patterns:
+      - pattern-inside: '@$APP.$METHOD(...)
+
+          def $F(..., $P, ...): ...'
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(get|post|put|patch|delete|route|websocket|api_route)$
+      - focus-metavariable: $P
+    - patterns:
+      - pattern-inside: '@$APP.$METHOD(...)
+
+          async def $F(..., $P, ...): ...'
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(get|post|put|patch|delete|route|websocket|api_route)$
+      - focus-metavariable: $P
+  pattern-sinks:
+  - patterns:
+    - pattern-either:
+      - pattern: pickle.load($X, ...)
+      - pattern: pickle.loads($X, ...)
+      - pattern: cloudpickle.load($X, ...)
+      - pattern: cloudpickle.loads($X, ...)
+      - pattern: dill.load($X, ...)
+      - pattern: joblib.load($X, ...)
+      - pattern: torch.load($X, ...)
+      - pattern: numpy.load($X, ..., allow_pickle=True, ...)
+      - pattern: np.load($X, ..., allow_pickle=True, ...)
+      - pattern: pandas.read_pickle($X, ...)
+      - pattern: pd.read_pickle($X, ...)
+      - pattern: yaml.load($X, ...)
+      - pattern: yaml.unsafe_load($X, ...)
+      - pattern: marshal.loads($X, ...)
+    - pattern-not: torch.load(..., weights_only=True, ...)
+    - pattern-not: yaml.load(..., Loader=yaml.SafeLoader, ...)
+    - pattern-not: yaml.load(..., Loader=SafeLoader, ...)
+    - focus-metavariable: $X
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+- id: classic-py-upload-to-code
+  languages:
+  - python
+  severity: ERROR
+  message: Dato de un archivo subido llega a ejecución de código o plantillas
+  metadata:
+    cwe:
+    - CWE-94
+    llm_class: code_injection
+    source_kind: upload
+    confidence: MEDIUM
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: request.files
+    - pattern: request.files[$K]
+    - pattern: request.files.get(...)
+    - pattern: await $F.read()
+    - pattern: $F.filename
+    - pattern: $F.file
+    - patterns:
+      - pattern-inside: 'def $X(..., $P: UploadFile, ...): ...'
+      - focus-metavariable: $P
+    - patterns:
+      - pattern-inside: 'async def $X(..., $P: UploadFile, ...): ...'
+      - focus-metavariable: $P
+  pattern-sinks:
+  - pattern-either:
+    - pattern: eval(...)
+    - pattern: exec(...)
+    - pattern: compile(...)
+    - pattern: importlib.import_module(...)
+    - pattern: importlib.util.spec_from_file_location(...)
+    - pattern: __import__(...)
+    - pattern: get_class_from_dynamic_module(...)
+    - pattern: try_get_class_from_dynamic_module(...)
+    - pattern: jinja2.Template(...)
+    - pattern: Template(...)
+    - pattern: jinja2.Environment(...).from_string(...)
+    - pattern: Environment(...).from_string(...)
+    - patterns:
+      - pattern: $ENV.from_string(...)
+      - pattern-not-inside: SandboxedEnvironment(...).from_string(...)
+      - pattern-not-inside: ImmutableSandboxedEnvironment(...).from_string(...)
+    - pattern: $REPL.run(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+- id: classic-py-upload-to-cmd
+  languages:
+  - python
+  severity: ERROR
+  message: Dato de un archivo subido llega a un comando del sistema
+  metadata:
+    cwe:
+    - CWE-78
+    llm_class: code_injection
+    source_kind: upload
+    confidence: MEDIUM
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: request.files
+    - pattern: request.files[$K]
+    - pattern: request.files.get(...)
+    - pattern: await $F.read()
+    - pattern: $F.filename
+    - pattern: $F.file
+    - patterns:
+      - pattern-inside: 'def $X(..., $P: UploadFile, ...): ...'
+      - focus-metavariable: $P
+    - patterns:
+      - pattern-inside: 'async def $X(..., $P: UploadFile, ...): ...'
+      - focus-metavariable: $P
+  pattern-sinks:
+  - pattern-either:
+    - pattern: subprocess.$F(...)
+    - pattern: os.system(...)
+    - pattern: os.popen(...)
+    - pattern: Popen(...)
+    - pattern: check_call(...)
+    - pattern: check_output(...)
+    - pattern: asyncio.create_subprocess_shell(...)
+    - pattern: asyncio.create_subprocess_exec(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+- id: classic-py-upload-to-path
+  languages:
+  - python
+  severity: WARNING
+  message: Dato de un archivo subido llega a una ruta de archivo
+  metadata:
+    cwe:
+    - CWE-22
+    llm_class: path_traversal
+    source_kind: upload
+    confidence: MEDIUM
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: request.files
+    - pattern: request.files[$K]
+    - pattern: request.files.get(...)
+    - pattern: await $F.read()
+    - pattern: $F.filename
+    - pattern: $F.file
+    - patterns:
+      - pattern-inside: 'def $X(..., $P: UploadFile, ...): ...'
+      - focus-metavariable: $P
+    - patterns:
+      - pattern-inside: 'async def $X(..., $P: UploadFile, ...): ...'
+      - focus-metavariable: $P
+  pattern-sinks:
+  - pattern-either:
+    - pattern: open(...)
+    - pattern: io.open(...)
+    - pattern: $P.open(...)
+    - pattern: $P.read_bytes()
+    - pattern: $P.read_text(...)
+    - pattern: $P.write_bytes(...)
+    - pattern: $P.write_text(...)
+    - pattern: $P.glob(...)
+    - pattern: $P.rglob(...)
+    - pattern: send_file(...)
+    - pattern: send_from_directory(...)
+    - pattern: FileResponse(...)
+    - pattern: shutil.$F(...)
+    - pattern: os.remove(...)
+    - pattern: os.unlink(...)
+    - pattern: os.rename(...)
+    - pattern: os.makedirs(...)
+    - pattern: os.listdir(...)
+    - pattern: glob.glob(...)
+    - pattern: $I.save(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+- id: classic-py-upload-to-ssrf
+  languages:
+  - python
+  severity: WARNING
+  message: Dato de un archivo subido llega a la URL de un request del servidor
+  metadata:
+    cwe:
+    - CWE-918
+    llm_class: ssrf
+    source_kind: upload
+    confidence: MEDIUM
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: request.files
+    - pattern: request.files[$K]
+    - pattern: request.files.get(...)
+    - pattern: await $F.read()
+    - pattern: $F.filename
+    - pattern: $F.file
+    - patterns:
+      - pattern-inside: 'def $X(..., $P: UploadFile, ...): ...'
+      - focus-metavariable: $P
+    - patterns:
+      - pattern-inside: 'async def $X(..., $P: UploadFile, ...): ...'
+      - focus-metavariable: $P
+  pattern-sinks:
+  - patterns:
+    - pattern-either:
+      - pattern: requests.$M($U, ...)
+      - pattern: requests.request($METHOD, $U, ...)
+      - pattern: httpx.$M($U, ...)
+      - pattern: urllib.request.urlopen($U, ...)
+      - pattern: urlopen($U, ...)
+      - pattern: urlretrieve($U, ...)
+      - patterns:
+        - pattern: $CLIENT.get($U, ...)
+        - metavariable-regex:
+            metavariable: $CLIENT
+            regex: (?i)^(.*\.)?\w*(client|session|request|http|urllib|fetch|download|browser|scrap|crawl|spider|curl)\w*(\(.*\))?$
+      - patterns:
+        - pattern: $CLIENT.get($U, ...)
+        - pattern-either:
+          - pattern-inside: '$CLIENT = requests.Session(...)
+
+              ...'
+          - pattern-inside: "with requests.Session(...) as $CLIENT:\n    ..."
+          - pattern-inside: "async with requests.Session(...) as $CLIENT:\n    ..."
+          - pattern-inside: '$CLIENT = httpx.Client(...)
+
+              ...'
+          - pattern-inside: "with httpx.Client(...) as $CLIENT:\n    ..."
+          - pattern-inside: "async with httpx.Client(...) as $CLIENT:\n    ..."
+          - pattern-inside: '$CLIENT = httpx.AsyncClient(...)
+
+              ...'
+          - pattern-inside: "with httpx.AsyncClient(...) as $CLIENT:\n    ..."
+          - pattern-inside: "async with httpx.AsyncClient(...) as $CLIENT:\n    ..."
+          - pattern-inside: '$CLIENT = aiohttp.ClientSession(...)
+
+              ...'
+          - pattern-inside: "with aiohttp.ClientSession(...) as $CLIENT:\n    ..."
+          - pattern-inside: "async with aiohttp.ClientSession(...) as $CLIENT:\n    ..."
+      - pattern: $CLIENT.post($U, ...)
+      - pattern: $CLIENT.request($METHOD, $U, ...)
+      - pattern: $CLIENT.stream($METHOD, $U, ...)
+      - pattern: $WRAPPER.aget($U, ...)
+      - pattern: AsyncHtmlLoader($U, ...)
+      - pattern: WebBaseLoader($U, ...)
+    - pattern-not: $D.get($K, $V)
+    - focus-metavariable: $U
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+  - patterns:
+    - pattern: $URL
+    - metavariable-regex:
+        metavariable: $URL
+        regex: ^f?['"][A-Za-z][A-Za-z0-9+.\-]*://[^{'"]+/
+- id: classic-py-upload-to-deser
+  languages:
+  - python
+  severity: ERROR
+  message: Dato de un archivo subido llega a un deserializador inseguro
+  metadata:
+    cwe:
+    - CWE-502
+    llm_class: deserialization
+    source_kind: upload
+    confidence: MEDIUM
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: request.files
+    - pattern: request.files[$K]
+    - pattern: request.files.get(...)
+    - pattern: await $F.read()
+    - pattern: $F.filename
+    - pattern: $F.file
+    - patterns:
+      - pattern-inside: 'def $X(..., $P: UploadFile, ...): ...'
+      - focus-metavariable: $P
+    - patterns:
+      - pattern-inside: 'async def $X(..., $P: UploadFile, ...): ...'
+      - focus-metavariable: $P
+  pattern-sinks:
+  - patterns:
+    - pattern-either:
+      - pattern: pickle.load($X, ...)
+      - pattern: pickle.loads($X, ...)
+      - pattern: cloudpickle.load($X, ...)
+      - pattern: cloudpickle.loads($X, ...)
+      - pattern: dill.load($X, ...)
+      - pattern: joblib.load($X, ...)
+      - pattern: torch.load($X, ...)
+      - pattern: numpy.load($X, ..., allow_pickle=True, ...)
+      - pattern: np.load($X, ..., allow_pickle=True, ...)
+      - pattern: pandas.read_pickle($X, ...)
+      - pattern: pd.read_pickle($X, ...)
+      - pattern: yaml.load($X, ...)
+      - pattern: yaml.unsafe_load($X, ...)
+      - pattern: marshal.loads($X, ...)
+    - pattern-not: torch.load(..., weights_only=True, ...)
+    - pattern-not: yaml.load(..., Loader=yaml.SafeLoader, ...)
+    - pattern-not: yaml.load(..., Loader=SafeLoader, ...)
+    - focus-metavariable: $X
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+- id: classic-py-config-to-code
+  languages:
+  - python
+  severity: WARNING
+  message: Dato de configuración o entorno llega a ejecución de código o plantillas
+  metadata:
+    cwe:
+    - CWE-94
+    llm_class: code_injection
+    source_kind: config
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: json.load(...)
+    - pattern: yaml.safe_load(...)
+    - pattern: yaml.load(...)
+    - pattern: toml.load(...)
+    - pattern: tomllib.load(...)
+    - pattern: $CFG.auto_map
+    - pattern: $CFG["auto_map"]
+    - pattern: $CONFIG.pop(...)
+  pattern-sinks:
+  - pattern-either:
+    - pattern: eval(...)
+    - pattern: exec(...)
+    - pattern: compile(...)
+    - pattern: importlib.import_module(...)
+    - pattern: importlib.util.spec_from_file_location(...)
+    - pattern: __import__(...)
+    - pattern: get_class_from_dynamic_module(...)
+    - pattern: try_get_class_from_dynamic_module(...)
+    - pattern: jinja2.Template(...)
+    - pattern: Template(...)
+    - pattern: jinja2.Environment(...).from_string(...)
+    - pattern: Environment(...).from_string(...)
+    - patterns:
+      - pattern: $ENV.from_string(...)
+      - pattern-not-inside: SandboxedEnvironment(...).from_string(...)
+      - pattern-not-inside: ImmutableSandboxedEnvironment(...).from_string(...)
+    - pattern: $REPL.run(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+- id: classic-py-config-to-cmd
+  languages:
+  - python
+  severity: WARNING
+  message: Dato de configuración o entorno llega a un comando del sistema
+  metadata:
+    cwe:
+    - CWE-78
+    llm_class: code_injection
+    source_kind: config
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: json.load(...)
+    - pattern: yaml.safe_load(...)
+    - pattern: yaml.load(...)
+    - pattern: toml.load(...)
+    - pattern: tomllib.load(...)
+    - pattern: $CFG.auto_map
+    - pattern: $CFG["auto_map"]
+    - pattern: $CONFIG.pop(...)
+  pattern-sinks:
+  - pattern-either:
+    - pattern: subprocess.$F(...)
+    - pattern: os.system(...)
+    - pattern: os.popen(...)
+    - pattern: Popen(...)
+    - pattern: check_call(...)
+    - pattern: check_output(...)
+    - pattern: asyncio.create_subprocess_shell(...)
+    - pattern: asyncio.create_subprocess_exec(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+- id: classic-py-config-to-path
+  languages:
+  - python
+  severity: WARNING
+  message: Dato de configuración o entorno llega a una ruta de archivo
+  metadata:
+    cwe:
+    - CWE-22
+    llm_class: path_traversal
+    source_kind: config
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: json.load(...)
+    - pattern: yaml.safe_load(...)
+    - pattern: yaml.load(...)
+    - pattern: toml.load(...)
+    - pattern: tomllib.load(...)
+    - pattern: $CFG.auto_map
+    - pattern: $CFG["auto_map"]
+    - pattern: $CONFIG.pop(...)
+  pattern-sinks:
+  - pattern-either:
+    - pattern: open(...)
+    - pattern: io.open(...)
+    - pattern: $P.open(...)
+    - pattern: $P.read_bytes()
+    - pattern: $P.read_text(...)
+    - pattern: $P.write_bytes(...)
+    - pattern: $P.write_text(...)
+    - pattern: $P.glob(...)
+    - pattern: $P.rglob(...)
+    - pattern: send_file(...)
+    - pattern: send_from_directory(...)
+    - pattern: FileResponse(...)
+    - pattern: shutil.$F(...)
+    - pattern: os.remove(...)
+    - pattern: os.unlink(...)
+    - pattern: os.rename(...)
+    - pattern: os.makedirs(...)
+    - pattern: os.listdir(...)
+    - pattern: glob.glob(...)
+    - pattern: $I.save(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+- id: classic-py-config-to-ssrf
+  languages:
+  - python
+  severity: WARNING
+  message: Dato de configuración o entorno llega a la URL de un request del servidor
+  metadata:
+    cwe:
+    - CWE-918
+    llm_class: ssrf
+    source_kind: config
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: json.load(...)
+    - pattern: yaml.safe_load(...)
+    - pattern: yaml.load(...)
+    - pattern: toml.load(...)
+    - pattern: tomllib.load(...)
+    - pattern: $CFG.auto_map
+    - pattern: $CFG["auto_map"]
+    - pattern: $CONFIG.pop(...)
+  pattern-sinks:
+  - patterns:
+    - pattern-either:
+      - pattern: requests.$M($U, ...)
+      - pattern: requests.request($METHOD, $U, ...)
+      - pattern: httpx.$M($U, ...)
+      - pattern: urllib.request.urlopen($U, ...)
+      - pattern: urlopen($U, ...)
+      - pattern: urlretrieve($U, ...)
+      - patterns:
+        - pattern: $CLIENT.get($U, ...)
+        - metavariable-regex:
+            metavariable: $CLIENT
+            regex: (?i)^(.*\.)?\w*(client|session|request|http|urllib|fetch|download|browser|scrap|crawl|spider|curl)\w*(\(.*\))?$
+      - patterns:
+        - pattern: $CLIENT.get($U, ...)
+        - pattern-either:
+          - pattern-inside: '$CLIENT = requests.Session(...)
+
+              ...'
+          - pattern-inside: "with requests.Session(...) as $CLIENT:\n    ..."
+          - pattern-inside: "async with requests.Session(...) as $CLIENT:\n    ..."
+          - pattern-inside: '$CLIENT = httpx.Client(...)
+
+              ...'
+          - pattern-inside: "with httpx.Client(...) as $CLIENT:\n    ..."
+          - pattern-inside: "async with httpx.Client(...) as $CLIENT:\n    ..."
+          - pattern-inside: '$CLIENT = httpx.AsyncClient(...)
+
+              ...'
+          - pattern-inside: "with httpx.AsyncClient(...) as $CLIENT:\n    ..."
+          - pattern-inside: "async with httpx.AsyncClient(...) as $CLIENT:\n    ..."
+          - pattern-inside: '$CLIENT = aiohttp.ClientSession(...)
+
+              ...'
+          - pattern-inside: "with aiohttp.ClientSession(...) as $CLIENT:\n    ..."
+          - pattern-inside: "async with aiohttp.ClientSession(...) as $CLIENT:\n    ..."
+      - pattern: $CLIENT.post($U, ...)
+      - pattern: $CLIENT.request($METHOD, $U, ...)
+      - pattern: $CLIENT.stream($METHOD, $U, ...)
+      - pattern: $WRAPPER.aget($U, ...)
+      - pattern: AsyncHtmlLoader($U, ...)
+      - pattern: WebBaseLoader($U, ...)
+    - pattern-not: $D.get($K, $V)
+    - focus-metavariable: $U
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+  - patterns:
+    - pattern: $URL
+    - metavariable-regex:
+        metavariable: $URL
+        regex: ^f?['"][A-Za-z][A-Za-z0-9+.\-]*://[^{'"]+/
+- id: classic-py-config-to-deser
+  languages:
+  - python
+  severity: WARNING
+  message: Dato de configuración o entorno llega a un deserializador inseguro
+  metadata:
+    cwe:
+    - CWE-502
+    llm_class: deserialization
+    source_kind: config
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: json.load(...)
+    - pattern: yaml.safe_load(...)
+    - pattern: yaml.load(...)
+    - pattern: toml.load(...)
+    - pattern: tomllib.load(...)
+    - pattern: $CFG.auto_map
+    - pattern: $CFG["auto_map"]
+    - pattern: $CONFIG.pop(...)
+  pattern-sinks:
+  - patterns:
+    - pattern-either:
+      - pattern: pickle.load($X, ...)
+      - pattern: pickle.loads($X, ...)
+      - pattern: cloudpickle.load($X, ...)
+      - pattern: cloudpickle.loads($X, ...)
+      - pattern: dill.load($X, ...)
+      - pattern: joblib.load($X, ...)
+      - pattern: torch.load($X, ...)
+      - pattern: numpy.load($X, ..., allow_pickle=True, ...)
+      - pattern: np.load($X, ..., allow_pickle=True, ...)
+      - pattern: pandas.read_pickle($X, ...)
+      - pattern: pd.read_pickle($X, ...)
+      - pattern: yaml.load($X, ...)
+      - pattern: yaml.unsafe_load($X, ...)
+      - pattern: marshal.loads($X, ...)
+    - pattern-not: torch.load(..., weights_only=True, ...)
+    - pattern-not: yaml.load(..., Loader=yaml.SafeLoader, ...)
+    - pattern-not: yaml.load(..., Loader=SafeLoader, ...)
+    - focus-metavariable: $X
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+- id: classic-py-model-path-to-code
+  languages:
+  - python
+  severity: WARNING
+  message: Dato de un nombre/ruta de modelo recibido desde afuera llega a ejecución de código o plantillas
+  metadata:
+    cwe:
+    - CWE-94
+    llm_class: code_injection
+    source_kind: model_path
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - patterns:
+      - pattern-either:
+        - pattern-inside: "def $F(..., $P, ...):\n  ..."
+        - pattern-inside: "async def $F(..., $P, ...):\n  ..."
+      - metavariable-regex:
+          metavariable: $P
+          regex: (?i)^(model|model_name|model_id|model_path|model_uri|repo_id|repo|pretrained_model_name_or_path|revision|checkpoint|checkpoint_path|ckpt|adapter|adapter_path|lora_path|weights|weights_path|bin_file|pt_filename|dataset|dataset_name|tokenizer_name)$
+      - focus-metavariable: $P
+    - pattern: hf_hub_download(...)
+    - pattern: huggingface_hub.hf_hub_download(...)
+    - pattern: snapshot_download(...)
+    - pattern: cached_file(...)
+  pattern-sinks:
+  - pattern-either:
+    - pattern: eval(...)
+    - pattern: exec(...)
+    - pattern: compile(...)
+    - pattern: importlib.import_module(...)
+    - pattern: importlib.util.spec_from_file_location(...)
+    - pattern: __import__(...)
+    - pattern: get_class_from_dynamic_module(...)
+    - pattern: try_get_class_from_dynamic_module(...)
+    - pattern: jinja2.Template(...)
+    - pattern: Template(...)
+    - pattern: jinja2.Environment(...).from_string(...)
+    - pattern: Environment(...).from_string(...)
+    - patterns:
+      - pattern: $ENV.from_string(...)
+      - pattern-not-inside: SandboxedEnvironment(...).from_string(...)
+      - pattern-not-inside: ImmutableSandboxedEnvironment(...).from_string(...)
+    - pattern: $REPL.run(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+- id: classic-py-model-path-to-cmd
+  languages:
+  - python
+  severity: WARNING
+  message: Dato de un nombre/ruta de modelo recibido desde afuera llega a un comando del sistema
+  metadata:
+    cwe:
+    - CWE-78
+    llm_class: code_injection
+    source_kind: model_path
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - patterns:
+      - pattern-either:
+        - pattern-inside: "def $F(..., $P, ...):\n  ..."
+        - pattern-inside: "async def $F(..., $P, ...):\n  ..."
+      - metavariable-regex:
+          metavariable: $P
+          regex: (?i)^(model|model_name|model_id|model_path|model_uri|repo_id|repo|pretrained_model_name_or_path|revision|checkpoint|checkpoint_path|ckpt|adapter|adapter_path|lora_path|weights|weights_path|bin_file|pt_filename|dataset|dataset_name|tokenizer_name)$
+      - focus-metavariable: $P
+    - pattern: hf_hub_download(...)
+    - pattern: huggingface_hub.hf_hub_download(...)
+    - pattern: snapshot_download(...)
+    - pattern: cached_file(...)
+  pattern-sinks:
+  - pattern-either:
+    - pattern: subprocess.$F(...)
+    - pattern: os.system(...)
+    - pattern: os.popen(...)
+    - pattern: Popen(...)
+    - pattern: check_call(...)
+    - pattern: check_output(...)
+    - pattern: asyncio.create_subprocess_shell(...)
+    - pattern: asyncio.create_subprocess_exec(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+- id: classic-py-model-path-to-path
+  languages:
+  - python
+  severity: WARNING
+  message: Dato de un nombre/ruta de modelo recibido desde afuera llega a una ruta de archivo
+  metadata:
+    cwe:
+    - CWE-22
+    llm_class: path_traversal
+    source_kind: model_path
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - patterns:
+      - pattern-either:
+        - pattern-inside: "def $F(..., $P, ...):\n  ..."
+        - pattern-inside: "async def $F(..., $P, ...):\n  ..."
+      - metavariable-regex:
+          metavariable: $P
+          regex: (?i)^(model|model_name|model_id|model_path|model_uri|repo_id|repo|pretrained_model_name_or_path|revision|checkpoint|checkpoint_path|ckpt|adapter|adapter_path|lora_path|weights|weights_path|bin_file|pt_filename|dataset|dataset_name|tokenizer_name)$
+      - focus-metavariable: $P
+    - pattern: hf_hub_download(...)
+    - pattern: huggingface_hub.hf_hub_download(...)
+    - pattern: snapshot_download(...)
+    - pattern: cached_file(...)
+  pattern-sinks:
+  - pattern-either:
+    - pattern: open(...)
+    - pattern: io.open(...)
+    - pattern: $P.open(...)
+    - pattern: $P.read_bytes()
+    - pattern: $P.read_text(...)
+    - pattern: $P.write_bytes(...)
+    - pattern: $P.write_text(...)
+    - pattern: $P.glob(...)
+    - pattern: $P.rglob(...)
+    - pattern: send_file(...)
+    - pattern: send_from_directory(...)
+    - pattern: FileResponse(...)
+    - pattern: shutil.$F(...)
+    - pattern: os.remove(...)
+    - pattern: os.unlink(...)
+    - pattern: os.rename(...)
+    - pattern: os.makedirs(...)
+    - pattern: os.listdir(...)
+    - pattern: glob.glob(...)
+    - pattern: $I.save(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+- id: classic-py-model-path-to-ssrf
+  languages:
+  - python
+  severity: WARNING
+  message: Dato de un nombre/ruta de modelo recibido desde afuera llega a la URL de un request del servidor
+  metadata:
+    cwe:
+    - CWE-918
+    llm_class: ssrf
+    source_kind: model_path
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - patterns:
+      - pattern-either:
+        - pattern-inside: "def $F(..., $P, ...):\n  ..."
+        - pattern-inside: "async def $F(..., $P, ...):\n  ..."
+      - metavariable-regex:
+          metavariable: $P
+          regex: (?i)^(model|model_name|model_id|model_path|model_uri|repo_id|repo|pretrained_model_name_or_path|revision|checkpoint|checkpoint_path|ckpt|adapter|adapter_path|lora_path|weights|weights_path|bin_file|pt_filename|dataset|dataset_name|tokenizer_name)$
+      - focus-metavariable: $P
+    - pattern: hf_hub_download(...)
+    - pattern: huggingface_hub.hf_hub_download(...)
+    - pattern: snapshot_download(...)
+    - pattern: cached_file(...)
+  pattern-sinks:
+  - patterns:
+    - pattern-either:
+      - pattern: requests.$M($U, ...)
+      - pattern: requests.request($METHOD, $U, ...)
+      - pattern: httpx.$M($U, ...)
+      - pattern: urllib.request.urlopen($U, ...)
+      - pattern: urlopen($U, ...)
+      - pattern: urlretrieve($U, ...)
+      - patterns:
+        - pattern: $CLIENT.get($U, ...)
+        - metavariable-regex:
+            metavariable: $CLIENT
+            regex: (?i)^(.*\.)?\w*(client|session|request|http|urllib|fetch|download|browser|scrap|crawl|spider|curl)\w*(\(.*\))?$
+      - patterns:
+        - pattern: $CLIENT.get($U, ...)
+        - pattern-either:
+          - pattern-inside: '$CLIENT = requests.Session(...)
+
+              ...'
+          - pattern-inside: "with requests.Session(...) as $CLIENT:\n    ..."
+          - pattern-inside: "async with requests.Session(...) as $CLIENT:\n    ..."
+          - pattern-inside: '$CLIENT = httpx.Client(...)
+
+              ...'
+          - pattern-inside: "with httpx.Client(...) as $CLIENT:\n    ..."
+          - pattern-inside: "async with httpx.Client(...) as $CLIENT:\n    ..."
+          - pattern-inside: '$CLIENT = httpx.AsyncClient(...)
+
+              ...'
+          - pattern-inside: "with httpx.AsyncClient(...) as $CLIENT:\n    ..."
+          - pattern-inside: "async with httpx.AsyncClient(...) as $CLIENT:\n    ..."
+          - pattern-inside: '$CLIENT = aiohttp.ClientSession(...)
+
+              ...'
+          - pattern-inside: "with aiohttp.ClientSession(...) as $CLIENT:\n    ..."
+          - pattern-inside: "async with aiohttp.ClientSession(...) as $CLIENT:\n    ..."
+      - pattern: $CLIENT.post($U, ...)
+      - pattern: $CLIENT.request($METHOD, $U, ...)
+      - pattern: $CLIENT.stream($METHOD, $U, ...)
+      - pattern: $WRAPPER.aget($U, ...)
+      - pattern: AsyncHtmlLoader($U, ...)
+      - pattern: WebBaseLoader($U, ...)
+    - pattern-not: $D.get($K, $V)
+    - focus-metavariable: $U
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+  - patterns:
+    - pattern: $URL
+    - metavariable-regex:
+        metavariable: $URL
+        regex: ^f?['"][A-Za-z][A-Za-z0-9+.\-]*://[^{'"]+/
+- id: classic-py-model-path-to-deser
+  languages:
+  - python
+  severity: WARNING
+  message: Dato de un nombre/ruta de modelo recibido desde afuera llega a un deserializador inseguro
+  metadata:
+    cwe:
+    - CWE-502
+    llm_class: deserialization
+    source_kind: model_path
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - patterns:
+      - pattern-either:
+        - pattern-inside: "def $F(..., $P, ...):\n  ..."
+        - pattern-inside: "async def $F(..., $P, ...):\n  ..."
+      - metavariable-regex:
+          metavariable: $P
+          regex: (?i)^(model|model_name|model_id|model_path|model_uri|repo_id|repo|pretrained_model_name_or_path|revision|checkpoint|checkpoint_path|ckpt|adapter|adapter_path|lora_path|weights|weights_path|bin_file|pt_filename|dataset|dataset_name|tokenizer_name)$
+      - focus-metavariable: $P
+    - pattern: hf_hub_download(...)
+    - pattern: huggingface_hub.hf_hub_download(...)
+    - pattern: snapshot_download(...)
+    - pattern: cached_file(...)
+  pattern-sinks:
+  - patterns:
+    - pattern-either:
+      - pattern: pickle.load($X, ...)
+      - pattern: pickle.loads($X, ...)
+      - pattern: cloudpickle.load($X, ...)
+      - pattern: cloudpickle.loads($X, ...)
+      - pattern: dill.load($X, ...)
+      - pattern: joblib.load($X, ...)
+      - pattern: torch.load($X, ...)
+      - pattern: numpy.load($X, ..., allow_pickle=True, ...)
+      - pattern: np.load($X, ..., allow_pickle=True, ...)
+      - pattern: pandas.read_pickle($X, ...)
+      - pattern: pd.read_pickle($X, ...)
+      - pattern: yaml.load($X, ...)
+      - pattern: yaml.unsafe_load($X, ...)
+      - pattern: marshal.loads($X, ...)
+    - pattern-not: torch.load(..., weights_only=True, ...)
+    - pattern-not: yaml.load(..., Loader=yaml.SafeLoader, ...)
+    - pattern-not: yaml.load(..., Loader=SafeLoader, ...)
+    - focus-metavariable: $X
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+- id: classic-py-api-arg-to-code
+  languages:
+  - python
+  severity: WARNING
+  message: Dato de un argumento de una función pública llega a ejecución de código o plantillas
+  metadata:
+    cwe:
+    - CWE-94
+    llm_class: code_injection
+    source_kind: api_arg
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - patterns:
+    - pattern-either:
+      - pattern-inside: "def $F(..., $P, ...):\n  ..."
+      - pattern-inside: "async def $F(..., $P, ...):\n  ..."
+    - metavariable-regex:
+        metavariable: $P
+        regex: (?i)^(path|paths|file|files|filename|file_name|filepath|file_path|fname|dir|dirname|directory|folder|root|root_path|local_path|dst|dst_path|dest|destination|src|source|archive|url|urls|uri|link|href|endpoint|base_url|api_base|api_url|resource|image_url|image_source|code|command|cmd|script|expr|expression|formula|template|query|statement|serialized|payload|blob|module|module_name|module_path|cls_name|class_name|key|keys|name|field_type|type_str|item|value|data)$
+    - focus-metavariable: $P
+  pattern-sinks:
+  - pattern-either:
+    - pattern: eval(...)
+    - pattern: exec(...)
+    - pattern: compile(...)
+    - pattern: importlib.import_module(...)
+    - pattern: importlib.util.spec_from_file_location(...)
+    - pattern: __import__(...)
+    - pattern: get_class_from_dynamic_module(...)
+    - pattern: try_get_class_from_dynamic_module(...)
+    - pattern: jinja2.Template(...)
+    - pattern: Template(...)
+    - pattern: jinja2.Environment(...).from_string(...)
+    - pattern: Environment(...).from_string(...)
+    - patterns:
+      - pattern: $ENV.from_string(...)
+      - pattern-not-inside: SandboxedEnvironment(...).from_string(...)
+      - pattern-not-inside: ImmutableSandboxedEnvironment(...).from_string(...)
+    - pattern: $REPL.run(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+- id: classic-py-api-arg-to-cmd
+  languages:
+  - python
+  severity: WARNING
+  message: Dato de un argumento de una función pública llega a un comando del sistema
+  metadata:
+    cwe:
+    - CWE-78
+    llm_class: code_injection
+    source_kind: api_arg
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - patterns:
+    - pattern-either:
+      - pattern-inside: "def $F(..., $P, ...):\n  ..."
+      - pattern-inside: "async def $F(..., $P, ...):\n  ..."
+    - metavariable-regex:
+        metavariable: $P
+        regex: (?i)^(path|paths|file|files|filename|file_name|filepath|file_path|fname|dir|dirname|directory|folder|root|root_path|local_path|dst|dst_path|dest|destination|src|source|archive|url|urls|uri|link|href|endpoint|base_url|api_base|api_url|resource|image_url|image_source|code|command|cmd|script|expr|expression|formula|template|query|statement|serialized|payload|blob|module|module_name|module_path|cls_name|class_name|key|keys|name|field_type|type_str|item|value|data)$
+    - focus-metavariable: $P
+  pattern-sinks:
+  - pattern-either:
+    - pattern: subprocess.$F(...)
+    - pattern: os.system(...)
+    - pattern: os.popen(...)
+    - pattern: Popen(...)
+    - pattern: check_call(...)
+    - pattern: check_output(...)
+    - pattern: asyncio.create_subprocess_shell(...)
+    - pattern: asyncio.create_subprocess_exec(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+- id: classic-py-api-arg-to-path
+  languages:
+  - python
+  severity: WARNING
+  message: Dato de un argumento de una función pública llega a una ruta de archivo
+  metadata:
+    cwe:
+    - CWE-22
+    llm_class: path_traversal
+    source_kind: api_arg
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - patterns:
+    - pattern-either:
+      - pattern-inside: "def $F(..., $P, ...):\n  ..."
+      - pattern-inside: "async def $F(..., $P, ...):\n  ..."
+    - metavariable-regex:
+        metavariable: $P
+        regex: (?i)^(path|paths|file|files|filename|file_name|filepath|file_path|fname|dir|dirname|directory|folder|root|root_path|local_path|dst|dst_path|dest|destination|src|source|archive|url|urls|uri|link|href|endpoint|base_url|api_base|api_url|resource|image_url|image_source|code|command|cmd|script|expr|expression|formula|template|query|statement|serialized|payload|blob|module|module_name|module_path|cls_name|class_name|key|keys|name|field_type|type_str|item|value|data)$
+    - focus-metavariable: $P
+  pattern-sinks:
+  - pattern-either:
+    - pattern: open(...)
+    - pattern: io.open(...)
+    - pattern: $P.open(...)
+    - pattern: $P.read_bytes()
+    - pattern: $P.read_text(...)
+    - pattern: $P.write_bytes(...)
+    - pattern: $P.write_text(...)
+    - pattern: $P.glob(...)
+    - pattern: $P.rglob(...)
+    - pattern: send_file(...)
+    - pattern: send_from_directory(...)
+    - pattern: FileResponse(...)
+    - pattern: shutil.$F(...)
+    - pattern: os.remove(...)
+    - pattern: os.unlink(...)
+    - pattern: os.rename(...)
+    - pattern: os.makedirs(...)
+    - pattern: os.listdir(...)
+    - pattern: glob.glob(...)
+    - pattern: $I.save(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+- id: classic-py-api-arg-to-ssrf
+  languages:
+  - python
+  severity: WARNING
+  message: Dato de un argumento de una función pública llega a la URL de un request del servidor
+  metadata:
+    cwe:
+    - CWE-918
+    llm_class: ssrf
+    source_kind: api_arg
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - patterns:
+    - pattern-either:
+      - pattern-inside: "def $F(..., $P, ...):\n  ..."
+      - pattern-inside: "async def $F(..., $P, ...):\n  ..."
+    - metavariable-regex:
+        metavariable: $P
+        regex: (?i)^(path|paths|file|files|filename|file_name|filepath|file_path|fname|dir|dirname|directory|folder|root|root_path|local_path|dst|dst_path|dest|destination|src|source|archive|url|urls|uri|link|href|endpoint|base_url|api_base|api_url|resource|image_url|image_source|code|command|cmd|script|expr|expression|formula|template|query|statement|serialized|payload|blob|module|module_name|module_path|cls_name|class_name|key|keys|name|field_type|type_str|item|value|data)$
+    - focus-metavariable: $P
+  pattern-sinks:
+  - patterns:
+    - pattern-either:
+      - pattern: requests.$M($U, ...)
+      - pattern: requests.request($METHOD, $U, ...)
+      - pattern: httpx.$M($U, ...)
+      - pattern: urllib.request.urlopen($U, ...)
+      - pattern: urlopen($U, ...)
+      - pattern: urlretrieve($U, ...)
+      - patterns:
+        - pattern: $CLIENT.get($U, ...)
+        - metavariable-regex:
+            metavariable: $CLIENT
+            regex: (?i)^(.*\.)?\w*(client|session|request|http|urllib|fetch|download|browser|scrap|crawl|spider|curl)\w*(\(.*\))?$
+      - patterns:
+        - pattern: $CLIENT.get($U, ...)
+        - pattern-either:
+          - pattern-inside: '$CLIENT = requests.Session(...)
+
+              ...'
+          - pattern-inside: "with requests.Session(...) as $CLIENT:\n    ..."
+          - pattern-inside: "async with requests.Session(...) as $CLIENT:\n    ..."
+          - pattern-inside: '$CLIENT = httpx.Client(...)
+
+              ...'
+          - pattern-inside: "with httpx.Client(...) as $CLIENT:\n    ..."
+          - pattern-inside: "async with httpx.Client(...) as $CLIENT:\n    ..."
+          - pattern-inside: '$CLIENT = httpx.AsyncClient(...)
+
+              ...'
+          - pattern-inside: "with httpx.AsyncClient(...) as $CLIENT:\n    ..."
+          - pattern-inside: "async with httpx.AsyncClient(...) as $CLIENT:\n    ..."
+          - pattern-inside: '$CLIENT = aiohttp.ClientSession(...)
+
+              ...'
+          - pattern-inside: "with aiohttp.ClientSession(...) as $CLIENT:\n    ..."
+          - pattern-inside: "async with aiohttp.ClientSession(...) as $CLIENT:\n    ..."
+      - pattern: $CLIENT.post($U, ...)
+      - pattern: $CLIENT.request($METHOD, $U, ...)
+      - pattern: $CLIENT.stream($METHOD, $U, ...)
+      - pattern: $WRAPPER.aget($U, ...)
+      - pattern: AsyncHtmlLoader($U, ...)
+      - pattern: WebBaseLoader($U, ...)
+    - pattern-not: $D.get($K, $V)
+    - focus-metavariable: $U
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+  - patterns:
+    - pattern: $URL
+    - metavariable-regex:
+        metavariable: $URL
+        regex: ^f?['"][A-Za-z][A-Za-z0-9+.\-]*://[^{'"]+/
+- id: classic-py-api-arg-to-deser
+  languages:
+  - python
+  severity: WARNING
+  message: Dato de un argumento de una función pública llega a un deserializador inseguro
+  metadata:
+    cwe:
+    - CWE-502
+    llm_class: deserialization
+    source_kind: api_arg
+    confidence: LOW
+    family: classic
+  mode: taint
+  pattern-sources:
+  - patterns:
+    - pattern-either:
+      - pattern-inside: "def $F(..., $P, ...):\n  ..."
+      - pattern-inside: "async def $F(..., $P, ...):\n  ..."
+    - metavariable-regex:
+        metavariable: $P
+        regex: (?i)^(path|paths|file|files|filename|file_name|filepath|file_path|fname|dir|dirname|directory|folder|root|root_path|local_path|dst|dst_path|dest|destination|src|source|archive|url|urls|uri|link|href|endpoint|base_url|api_base|api_url|resource|image_url|image_source|code|command|cmd|script|expr|expression|formula|template|query|statement|serialized|payload|blob|module|module_name|module_path|cls_name|class_name|key|keys|name|field_type|type_str|item|value|data)$
+    - focus-metavariable: $P
+  pattern-sinks:
+  - patterns:
+    - pattern-either:
+      - pattern: pickle.load($X, ...)
+      - pattern: pickle.loads($X, ...)
+      - pattern: cloudpickle.load($X, ...)
+      - pattern: cloudpickle.loads($X, ...)
+      - pattern: dill.load($X, ...)
+      - pattern: joblib.load($X, ...)
+      - pattern: torch.load($X, ...)
+      - pattern: numpy.load($X, ..., allow_pickle=True, ...)
+      - pattern: np.load($X, ..., allow_pickle=True, ...)
+      - pattern: pandas.read_pickle($X, ...)
+      - pattern: pd.read_pickle($X, ...)
+      - pattern: yaml.load($X, ...)
+      - pattern: yaml.unsafe_load($X, ...)
+      - pattern: marshal.loads($X, ...)
+    - pattern-not: torch.load(..., weights_only=True, ...)
+    - pattern-not: yaml.load(..., Loader=yaml.SafeLoader, ...)
+    - pattern-not: yaml.load(..., Loader=SafeLoader, ...)
+    - focus-metavariable: $X
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+- id: classic-py-sink-dynamic-code
+  languages:
+  - python
+  severity: WARNING
+  message: Sumidero peligroso con un argumento no literal (dynamic-code); revisar de dónde viene el dato
+  metadata:
+    cwe:
+    - CWE-94
+    llm_class: code_injection
+    source_kind: pattern
+    confidence: LOW
+    family: classic
+  patterns:
+  - pattern-either:
+    - pattern: eval($X, ...)
+    - pattern: exec($X, ...)
+    - pattern: compile($X, ...)
+  - pattern-not: eval("...", ...)
+  - pattern-not: exec("...", ...)
+  - pattern-not: compile("...", ...)
+- id: classic-py-sink-template-from-string
+  languages:
+  - python
+  severity: WARNING
+  message: Sumidero peligroso con un argumento no literal (template-from-string); revisar de dónde viene el dato
+  metadata:
+    cwe:
+    - CWE-1336
+    llm_class: code_injection
+    source_kind: pattern
+    confidence: LOW
+    family: classic
+  patterns:
+  - pattern-either:
+    - pattern: $ENV.from_string($T, ...)
+    - pattern: jinja2.Template($T, ...)
+    - pattern: Template($T, ...)
+  - pattern-not: $ENV.from_string("...", ...)
+  - pattern-not: Template("...", ...)
+  - pattern-not: jinja2.Template("...", ...)
+- id: classic-py-sink-dynamic-import
+  languages:
+  - python
+  severity: WARNING
+  message: Sumidero peligroso con un argumento no literal (dynamic-import); revisar de dónde viene el dato
+  metadata:
+    cwe:
+    - CWE-94
+    llm_class: code_injection
+    source_kind: pattern
+    confidence: LOW
+    family: classic
+  patterns:
+  - pattern-either:
+    - pattern: importlib.import_module($X, ...)
+    - pattern: importlib.util.spec_from_file_location(...)
+    - pattern: importlib.util.module_from_spec(...)
+    - pattern: __import__($X, ...)
+    - pattern: get_class_from_dynamic_module(...)
+    - pattern: try_get_class_from_dynamic_module(...)
+  - pattern-not: importlib.import_module("...", ...)
+  - pattern-not: __import__("...", ...)
+- id: classic-py-sink-pickle-socket
+  languages:
+  - python
+  severity: WARNING
+  message: Sumidero peligroso con un argumento no literal (pickle-socket); revisar de dónde viene el dato
+  metadata:
+    cwe:
+    - CWE-502
+    llm_class: deserialization
+    source_kind: pattern
+    confidence: LOW
+    family: classic
+  patterns:
+  - pattern-either:
+    - pattern: $SOCK.recv_pyobj(...)
+    - pattern: pickle.loads($SOCK.recv(...))
+    - pattern: pickle.loads($STORE.get(...))

@@ -1,0 +1,212 @@
+# GENERADO por gen_v4.py: no editar a mano. Reglas que v4 agrega sobre llm_audit/rules (v2).
+rules:
+- id: v4-py-http-param-to-xss
+  languages:
+  - python
+  severity: WARNING
+  message: Dato de un parámetro HTTP llega a HTML sin escapar
+  metadata:
+    cwe:
+    - CWE-79
+    llm_class: xss
+    source_kind: http_param
+    confidence: MEDIUM
+    family: v4
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: flask.request.$ATTR
+    - pattern: flask.request.$ATTR.get(...)
+    - pattern: flask.request.get_json(...)
+    - pattern: request.args
+    - pattern: request.form
+    - pattern: request.values
+    - pattern: request.json
+    - pattern: request.get_json(...)
+    - pattern: request.args.get(...)
+    - pattern: request.form.get(...)
+    - pattern: $REQ.query_params
+    - pattern: $REQ.path_params
+    - pattern: $REQ.match_info
+    - pattern: await $REQ.json()
+    - pattern: await $REQ.form()
+    - pattern: await $REQ.post()
+    - pattern: await $REQ.body()
+    - pattern: $REQ.headers
+    - patterns:
+      - pattern-inside: '@$APP.$METHOD(...)
+
+          def $F(..., $P, ...): ...'
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(get|post|put|patch|delete|route|websocket|api_route)$
+      - focus-metavariable: $P
+    - patterns:
+      - pattern-inside: '@$APP.$METHOD(...)
+
+          async def $F(..., $P, ...): ...'
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(get|post|put|patch|delete|route|websocket|api_route)$
+      - focus-metavariable: $P
+  pattern-sinks:
+  - pattern-either:
+    - pattern: Markup(...)
+    - pattern: markupsafe.Markup(...)
+    - pattern: flask.Markup(...)
+    - pattern: render_template_string(...)
+    - pattern: flask.render_template_string(...)
+    - pattern: HTMLResponse(...)
+    - pattern: mark_safe(...)
+    - pattern: SafeString(...)
+    - pattern: Response($X, ..., mimetype="text/html", ...)
+    - pattern: Response($X, ..., media_type="text/html", ...)
+    - pattern: make_response(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+    - pattern: html.escape(...)
+    - pattern: markupsafe.escape(...)
+    - pattern: escape(...)
+    - pattern: bleach.clean(...)
+    - pattern: nh3.clean(...)
+- id: v4-py-upload-to-xss
+  languages:
+  - python
+  severity: WARNING
+  message: Dato de un archivo subido llega a HTML sin escapar
+  metadata:
+    cwe:
+    - CWE-79
+    llm_class: xss
+    source_kind: upload
+    confidence: MEDIUM
+    family: v4
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: request.files
+    - pattern: request.files[$K]
+    - pattern: request.files.get(...)
+    - pattern: await $F.read()
+    - pattern: $F.filename
+    - pattern: $F.file
+    - patterns:
+      - pattern-inside: 'def $X(..., $P: UploadFile, ...): ...'
+      - focus-metavariable: $P
+    - patterns:
+      - pattern-inside: 'async def $X(..., $P: UploadFile, ...): ...'
+      - focus-metavariable: $P
+  pattern-sinks:
+  - pattern-either:
+    - pattern: Markup(...)
+    - pattern: markupsafe.Markup(...)
+    - pattern: flask.Markup(...)
+    - pattern: render_template_string(...)
+    - pattern: flask.render_template_string(...)
+    - pattern: HTMLResponse(...)
+    - pattern: mark_safe(...)
+    - pattern: SafeString(...)
+    - pattern: Response($X, ..., mimetype="text/html", ...)
+    - pattern: Response($X, ..., media_type="text/html", ...)
+    - pattern: make_response(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+    - pattern: html.escape(...)
+    - pattern: markupsafe.escape(...)
+    - pattern: escape(...)
+    - pattern: bleach.clean(...)
+    - pattern: nh3.clean(...)
+- id: v4-py-api-arg-to-xss
+  languages:
+  - python
+  severity: WARNING
+  message: Dato de un argumento de una función pública llega a HTML sin escapar
+  metadata:
+    cwe:
+    - CWE-79
+    llm_class: xss
+    source_kind: api_arg
+    confidence: LOW
+    family: v4
+  mode: taint
+  pattern-sources:
+  - patterns:
+    - pattern-either:
+      - pattern-inside: "def $F(..., $P, ...):\n  ..."
+      - pattern-inside: "async def $F(..., $P, ...):\n  ..."
+    - metavariable-regex:
+        metavariable: $P
+        regex: (?i)^(path|paths|file|files|filename|file_name|filepath|file_path|fname|dir|dirname|directory|folder|root|root_path|local_path|dst|dst_path|dest|destination|src|source|archive|url|urls|uri|link|href|endpoint|base_url|api_base|api_url|resource|image_url|image_source|code|command|cmd|script|expr|expression|formula|template|query|statement|serialized|payload|blob|module|module_name|module_path|cls_name|class_name|key|keys|name|field_type|type_str|item|value|data)$
+    - focus-metavariable: $P
+  pattern-sinks:
+  - pattern-either:
+    - pattern: Markup(...)
+    - pattern: markupsafe.Markup(...)
+    - pattern: flask.Markup(...)
+    - pattern: render_template_string(...)
+    - pattern: flask.render_template_string(...)
+    - pattern: HTMLResponse(...)
+    - pattern: mark_safe(...)
+    - pattern: SafeString(...)
+    - pattern: Response($X, ..., mimetype="text/html", ...)
+    - pattern: Response($X, ..., media_type="text/html", ...)
+    - pattern: make_response(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: secure_filename(...)
+    - pattern: werkzeug.utils.secure_filename(...)
+    - pattern: os.path.basename(...)
+    - pattern: shlex.quote(...)
+    - pattern: int(...)
+    - pattern: float(...)
+    - pattern: bool(...)
+    - pattern: len(...)
+    - pattern: html.escape(...)
+    - pattern: markupsafe.escape(...)
+    - pattern: escape(...)
+    - pattern: bleach.clean(...)
+    - pattern: nh3.clean(...)
+- id: v4-py-sink-unsafe-deser
+  languages:
+  - python
+  severity: WARNING
+  message: Deserialización insegura (pickle/yaml/marshal/shelve) de un dato no literal; revisar de dónde viene
+  metadata:
+    cwe:
+    - CWE-502
+    llm_class: deserialization
+    source_kind: pattern
+    confidence: LOW
+    family: v4
+  patterns:
+  - pattern-either:
+    - pattern: yaml.load($X, Loader=yaml.UnsafeLoader)
+    - pattern: yaml.load($X, Loader=yaml.Loader)
+    - pattern: yaml.load($X, Loader=yaml.FullLoader)
+    - pattern: yaml.load($X)
+    - pattern: yaml.unsafe_load($X, ...)
+    - pattern: yaml.full_load($X, ...)
+    - pattern: marshal.loads($X, ...)
+    - pattern: marshal.load($X, ...)
+    - pattern: shelve.open($X, ...)
+    - pattern: cloudpickle.loads($X, ...)
+    - pattern: cloudpickle.load($X, ...)
+    - pattern: dill.loads($X, ...)
+    - pattern: pickle.Unpickler($X, ...)
+    - pattern: smio.load_pickle($X, ...)

@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "secreview": {
+      "command": ".venv/bin/python",
+      "args": ["-m", "mcp_server", "serve"],
+      "env": {
+        "SECREVIEW_MCP_PROVIDER": "local",
+        "SECREVIEW_MCP_MODEL": "qwen2.5-coder:7b"
+      }
+    }
+  }
+}

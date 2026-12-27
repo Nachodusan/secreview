@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<container>
+  <testcase>
+    <file path="CWE89_SQL_Injection__Environment_executeQuery_01.java">
+      <flaw line="46" name="CWE-089: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"/>
+      <flaw line="35" name="CWE-089: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"/>
+    </file>
+  </testcase>
+  </testcase>
+  <testcase>
+    <file path="CWE190_Integer_Overflow__int_missing_01.java"/>
+  </testcase>
+</container>

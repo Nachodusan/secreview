@@ -1,0 +1,8 @@
+# Define `secreviewModo` sin ninguna fila: el predicado existe y está vacío, así los dos modos
+# salen apagados y la query no tira "extensional predicate which has not been defined" en cada
+# corrida. Es el mismo idioma que usa CodeQL para sus propios modelos (`empty.model.yml`).
+extensions:
+  - addsTo:
+      pack: secreview/rastreo-python
+      extensible: secreviewModo
+    data: []

@@ -1,0 +1,8 @@
+name: secreview/rastreo-modelos-mcp
+version: 0.1.0
+library: true
+extensionTargets:
+  secreview/rastreo-python: "*"
+  codeql/python-all: "*"
+dataExtensions:
+  - modelos/*.model.yml

@@ -1,0 +1,90 @@
+id: frontend
+nombre: Frontend (XSS en el DOM, navegación controlada, postMessage, datos en el navegador)
+max_steps: 12
+entrypoints: [frontend, generic]
+sinks:
+  - clase: dom_html
+    cwe: CWE-79
+    severidad: high
+    patrones:
+      - '\.(innerHTML|outerHTML)\s*(\+)?='
+      - '\binsertAdjacentHTML\s*\('
+      - '\bdocument\.write(ln)?\s*\('
+      - '\bdangerouslySetInnerHTML\b'
+      - '\$\([^)]*\)\s*\.\s*(html|append|prepend|after|before|replaceWith)\s*\('
+      - '\.srcdoc\s*='
+    sanitizadores: >-
+      Correct for HTML: assign the value with textContent / innerText / createTextNode instead of innerHTML,
+      build the node with createElement + setAttribute + appendChild, or run the string through a real HTML
+      sanitizer (DOMPurify.sanitize). React/Vue/Svelte interpolation ({value}) escapes by default and is
+      correct; dangerouslySetInnerHTML / v-html opts OUT of that escaping. NOT correct: encodeURIComponent
+      (that is for URLs, it does not neutralize HTML), escape(), a str.replace of "<" alone, or a blacklist
+      of tag names. A value that is a number, a boolean, or comes from a fixed internal catalog is not
+      attacker-controlled: that is not a finding, it is at most a note.
+    sanitizadores_patrones: ['textContent', 'innerText', 'createTextNode', 'DOMPurify', 'sanitize\(', 'createElement\(']
+  - clase: code_eval_browser
+    cwe: CWE-95
+    severidad: high
+    patrones:
+      - '(?<![\w.])eval\s*\('
+      - '\bnew\s+Function\s*\('
+      - '\bsetTimeout\s*\(\s*["'']'
+      - '\bsetInterval\s*\(\s*["'']'
+      - '\.setAttribute\s*\(\s*["'']on[a-z]+["'']'
+    sanitizadores: >-
+      There is no sanitizer that makes evaluating attacker-controlled text safe. Correct: JSON.parse for
+      data, Number()/parseInt for numbers, a lookup table for behaviour, or passing a real function (not a
+      string) to setTimeout.
+    sanitizadores_patrones: ['JSON\.parse\(', 'Number\(', 'parseInt\(', 'parseFloat\(']
+  - clase: navegacion
+    cwe: CWE-601
+    severidad: medium
+    patrones:
+      - '\blocation\s*=\s*[^=]'
+      - '\blocation\.(href|assign|replace)\s*[=\(]'
+      - '\bwindow\.open\s*\('
+      - '\.href\s*=\s*[^=]'
+      - '\.(src|action|formaction)\s*=\s*[^=]'
+    sanitizadores: >-
+      Correct: an allow-list of exact destinations, or building the URL with new URL(value, location.origin)
+      and checking that .origin equals the expected one before navigating, or accepting only paths that start
+      with a single "/" (rejecting "//host" and "javascript:"). NOT correct: checking only that the string
+      contains your domain (evil.com/?x=tudominio.com passes), or startsWith on the raw value without
+      rejecting "//" and schemes.
+    sanitizadores_patrones: ['new URL\(', '\.origin\s*===', 'startsWith\(\s*["'']/["'']', '(?i)allow.?list|whitelist']
+  - clase: postmessage
+    cwe: CWE-346
+    severidad: medium
+    patrones:
+      - '\baddEventListener\s*\(\s*["'']message["'']'
+      - '\bonmessage\s*='
+    sanitizadores: >-
+      Correct: check event.origin against an exact expected origin (and event.source when it matters) BEFORE
+      using event.data. NOT correct: checking origin with indexOf/includes of a substring, or trusting a
+      field inside event.data that says who sent it.
+    sanitizadores_patrones: ['\.origin\s*(===|==|!==|!=)', '\.origin\s*\)']
+  - clase: datos_en_el_navegador
+    cwe: CWE-922
+    severidad: low
+    patrones:
+      - '\b(localStorage|sessionStorage)\.setItem\s*\('
+      - '\bdocument\.cookie\s*='
+    sanitizadores: >-
+      The browser store is readable and WRITABLE by whoever uses that browser (and by any script on the
+      page, including a compromised third-party CDN script). Correct: store only presentation state (theme,
+      last tab). A finding only if what is stored is a credential, personal data, or a value the code later
+      TRUSTS (a price, a total, a role, a "logged in" flag). Values read back must be validated again.
+    sanitizadores_patrones: []
+prompt: |
+  You specialize in CLIENT-SIDE (browser) vulnerabilities: DOM XSS, evaluation of attacker-controlled
+  strings, attacker-controlled navigation (open redirect and javascript: URLs), postMessage handlers
+  without an origin check, and trusting data kept in the browser.
+  The decisive question for every sink is WHERE THE VALUE COMES FROM. In the browser the attacker controls:
+  the URL (location.hash, location.search, location.pathname), document.referrer, window.name, anything in
+  localStorage / sessionStorage / cookies (the user can edit them, and so can any script on the page),
+  message events, and any text the user types. A value that comes from a literal in the code, from a fixed
+  internal catalog, or from a number the code itself computed is NOT attacker-controlled.
+  Be explicit about the difference between "this is exploitable today" and "this is a fragile pattern that
+  breaks the day someone feeds user data into it": report the first as a finding with normal confidence and
+  the second with low confidence, saying so in the reasoning.
+  Remember there is no server here: nothing a browser check enforces can be relied on.

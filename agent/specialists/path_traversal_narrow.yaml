@@ -1,0 +1,131 @@
+id: path_traversal_narrow
+nombre: Path traversal angosto (composición de rutas, no apertura de archivos)
+# Apagado desde que nació (17/11/2026, D-045) y DESCARTADO tras medirlo (18/11/2026,
+# epílogo de D-045). Sobre los 35 pares prerregistrados de `dev`: CERO aciertos y 10 falsos
+# entre los hallazgos verificados, 1 acierto y 70 falsos contando todo, y **123 de los 237
+# minutos de la corrida** — el más caro de los cinco especialistas. Sacarlo SUBE la precisión
+# del agente, de 29,5 % a 34,2 %. Contra el ancho de D-043 bajó el volumen 40 % por par y no
+# mejoró la precisión (1,5 % contra 1,8 %).
+#
+# Su único acierto es lo que vale releer antes de volver a tocar esto:
+# ghsa-rgp8-pm28-3759-vuln, storage/file_system.py:74, con CWE-22 correcto y reportado solo
+# por él — descartado por su propia política de confianza, que le puso 0,2 contra el umbral
+# de 0,5. El sumidero no es el problema; la cadena sumidero -> investigación -> confianza no
+# convierte el hallazgo en algo mostrable. Ahí está el punto a atacar, no en los patrones.
+#
+# No se borra: el archivo es el registro de que se escribió desde la definición de CWE-22,
+# se midió contra una vara fijada antes, y perdió. Para volver a medirlo:
+# --specialists path_traversal_narrow,...
+por_default: false
+# Mismo presupuesto y mismos entrypoints que el ancho a propósito: si se cambiara más de
+# una cosa, la medición no diría cuál de las dos movió el número.
+max_steps: 15
+entrypoints: [api_web, bot, cli, generic]
+sinks:
+  # --- 1. El sumidero de verdad: donde se arma la ruta -----------------------------------
+  # La definición de CWE-22 pide tres cosas juntas: un directorio base del que la ruta no
+  # debería salir, una ruta ARMADA con dato externo, y la falta de una neutralización que
+  # garantice que la ruta resuelta sigue adentro del base. El ancho dispara con que se
+  # toque un archivo, que no es ninguna de las tres: `open(p)` no dice nada sobre de dónde
+  # salió `p`. Acá el sumidero es el acto de componer: una base y algo más que se pegan.
+  - clase: path_composition
+    cwe: CWE-22
+    severidad: high
+    patrones:
+      # os.path.join y parientes, pero solo si ALGÚN argumento no es un literal: sin dato
+      # externo no hay CWE-22, y os.path.join("static", "css") no compone nada de afuera.
+      # Ojo con el lookahead: `\s*(?!["\x27])` NO sirve, porque `\s*` puede matchear vacío y
+      # entonces el espacio posterior a la coma ya satisface "no es una comilla". Hay que
+      # obligar a consumir los espacios con una clase positiva.
+      - '\bos\.path\.join\s*\(\s*[^\s"\x27)]'          # primer argumento variable
+      - '\bos\.path\.join\s*\([^)]*,\s*[^\s"\x27)]'    # algún argumento posterior variable
+      - '\bos\.sep\s*\.join\s*\('
+      - '\.joinpath\s*\(\s*[^\s"\x27)]'
+      # pathlib: Path(algo) / var, o una variable con nombre de base / var
+      - '\bPath\s*\([^)]*\)\s*/'
+      - '\b\w*(?:dir|path|root|base|folder|home|upload|storage)\w*\s*/\s*[A-Za-z_]'
+      # composición a mano con un separador: f"{base}/{name}", "%s/%s" % ..., base + "/" + x
+      - 'f["\x27][^"\x27]*\{[^}]*\}[/\\]\{'
+      - '["\x27][^"\x27]*%s[/\\]%s'
+      - '\+\s*["\x27][/\\]["\x27]\s*\+'
+      # JS/TS: path.join / path.resolve con algún argumento variable, y `${base}/${name}`
+      - '\bpath\.(?:join|resolve)\s*\(\s*[^\s"\x27`)]'
+      - '\bpath\.(?:join|resolve)\s*\([^)]*,\s*[^\s"\x27`)]'
+      - '`[^`]*\$\{[^}]*\}[/\\]\$\{'
+    sanitizadores: >-
+      The only neutralization that satisfies CWE-22 is CONTAINMENT AFTER RESOLUTION, and the
+      order matters: resolve the composed path first (os.path.realpath, Path.resolve,
+      fs.realpathSync) and only then check it is still under the base directory
+      (startswith(base + os.sep), os.path.commonpath([base, p]) == base,
+      Path(p).resolve().is_relative_to(base), or relative_to() inside a try/except).
+      Equally correct: reduce the external value to a single name before composing
+      (os.path.basename, werkzeug secure_filename), or accept only names from an exact
+      allow-list. NOT sufficient on its own: os.path.normpath or abspath (they collapse ".."
+      lexically but neither follows symlinks nor checks containment); removing ".." or "../"
+      with str.replace (bypassable with "....//" and with absolute paths); lstrip("/");
+      checking the prefix of the RAW external string BEFORE resolving it; any html, url or
+      shell escaping. If the check happens before the resolution, say so: that is the bug.
+    sanitizadores_patrones: ['secure_filename\(', 'basename\(', 'realpath\(', '\.resolve\(\)', 'realpathSync\(', 'commonpath\(', 'commonprefix\(', 'is_relative_to\(', 'relative_to\(', '\.startswith\(', 'safe_join\(', 'safejoin\(', 'normpath\(', 'abspath\(', '\.replace\(\s*["\x27]\.\.', 'lstrip\(\s*["\x27]/']
+
+  # --- 2. Extracción de comprimidos: la biblioteca compone por nosotros ------------------
+  # Acá no se ve una composición porque la hace la biblioteca, con el nombre de cada miembro
+  # del archivo, que es dato externo por definición. Es el único caso donde el sumidero no
+  # es una línea que compone.
+  - clase: archive_member_path
+    cwe: CWE-22
+    severidad: high
+    patrones:
+      - '\.extractall\s*\('
+      # `.extract(` solo sobre algo que parezca un comprimido: si no, agarra cualquier
+      # .extract() de pandas, de un regex o de lo que sea.
+      - '\b(?:zf|tf|tar|zip|archive|zip_ref|tar_ref|\w*(?:[Zz]ip|[Tt]ar|[Aa]rchive)\w*)\.extract\s*\('
+      - '\bshutil\.unpack_archive\s*\('
+    sanitizadores: >-
+      Each member name must be resolved against the destination and checked to stay inside it
+      BEFORE writing (the usual is_within_directory / resolve + commonpath helper), or, on
+      Python 3.12+, tarfile.extractall(filter="data"), which refuses members that escape.
+      Trusting the archive because it was uploaded by an authenticated user is not a
+      neutralization.
+    sanitizadores_patrones: ['filter\s*=\s*["\x27]data["\x27]', 'is_within_directory\(', 'commonpath\(', '\.resolve\(\)', 'startswith\(']
+
+  # --- 3. Ruta tomada derecho de la petición, sin base ----------------------------------
+  # Si no hay directorio base, no hay "salir del base": es la variante absoluta de la
+  # familia (CWE-36). Entra igual porque el scoring de la fase 1 la pone en la misma
+  # familia, pero el patrón exige ver el accesor de la petición en la misma expresión, no
+  # cualquier archivo.
+  - clase: request_path_direct
+    cwe: CWE-22
+    severidad: high
+    patrones:
+      - '(?:open|read_text|read_bytes|write_text|write_bytes|send_file|FileResponse|static_file|readFile|readFileSync|createReadStream|sendFile)\s*\([^)]*(?:request\.|req\.|\.args\[|\.form\[|\.query\[|\.params\[|\.body\[|\$_GET|\$_POST|\$_REQUEST)'
+    sanitizadores: >-
+      Same as path_composition: reduce to a base name, or resolve and then check containment
+      in an intended directory. A value that reaches a file API straight from the request with
+      no base directory and no allow-list is the bug itself, not a candidate for containment.
+    sanitizadores_patrones: ['secure_filename\(', 'basename\(', 'realpath\(', '\.resolve\(\)', 'commonpath\(', 'is_relative_to\(', '\.startswith\(']
+
+prompt: |
+  You specialize in PATH TRAVERSAL (CWE-22), and you apply its definition literally. CWE-22 is:
+  external input is used to build a pathname intended to stay underneath a restricted parent
+  directory, and the product does not neutralize the elements that let the pathname resolve
+  outside that directory.
+
+  So a finding needs THREE things, and you must be able to point at each one in the code:
+
+    1. THE BASE. The directory the path is supposed to stay inside. Name it: a constant, a
+       config value, a temp dir, the destination of an extraction. If you cannot find a base
+       directory anywhere, the only case that still qualifies is a path taken straight from
+       the request with no base at all (the absolute variant of the family) - and then say
+       that is what you are reporting.
+    2. THE COMPOSITION FROM EXTERNAL DATA. The line where the base and the external value are
+       joined, and the chain that shows the value comes from outside. A file being opened is
+       NOT the bug: `open(p)` says nothing about where `p` came from. If you cannot show the
+       external value reaching the composition, report the missing hop instead of guessing.
+    3. THE MISSING NEUTRALIZATION. Containment checked AFTER resolution, or reduction to a
+       single name, or an exact allow-list. Read the order carefully: a prefix check on the
+       raw string before resolving is not a neutralization, and that inversion IS the bug
+       worth reporting. normpath or abspath alone do not neutralize either.
+
+  If any of the three is missing from what you can actually see, this is not a CWE-22 you can
+  report. Say which one is missing. A file operation with no visible composition from external
+  data is the most common thing you will be shown, and it is not this vulnerability.

@@ -1,0 +1,126 @@
+# Reglas locales de Semgrep para Java (recall alto, precisión baja a propósito).
+rules:
+  - id: java-sql-dynamic
+    languages: [java]
+    severity: ERROR
+    message: Sentencia SQL construida por concatenación
+    metadata: {cwe: ["CWE-89: SQL Injection"], confidence: LOW}
+    pattern-either:
+      - pattern: $S.executeQuery($A + $B)
+      - pattern: $S.execute($A + $B)
+      - pattern: $S.executeUpdate($A + $B)
+      - pattern: $S.addBatch($A + $B)
+      - pattern: $C.prepareStatement($A + $B)
+  - id: java-command-exec
+    languages: [java]
+    severity: ERROR
+    message: Ejecución de un comando del sistema
+    metadata: {cwe: ["CWE-78: OS Command Injection"], confidence: LOW}
+    pattern-either:
+      - pattern: $R.exec($A + $B)
+      - pattern: Runtime.getRuntime().exec(...)
+      - pattern: new ProcessBuilder(...)
+  - id: java-response-output
+    languages: [java]
+    severity: WARNING
+    message: Dato dinámico escrito en la respuesta HTTP
+    metadata: {cwe: ["CWE-79: Cross-site Scripting"], confidence: LOW}
+    pattern-either:
+      - pattern: $RESP.getWriter().println($A + $B)
+      - pattern: $RESP.getWriter().print($A + $B)
+      - pattern: $RESP.getWriter().write($A + $B)
+  - id: java-header-injection
+    languages: [java]
+    severity: WARNING
+    message: Dato dinámico en un header o cookie HTTP
+    metadata: {cwe: ["CWE-113: HTTP Response Splitting"], confidence: LOW}
+    pattern-either:
+      - pattern: $RESP.addCookie($C)
+      - pattern: $RESP.setHeader($N, $V)
+      - pattern: $RESP.addHeader($N, $V)
+  - id: java-open-redirect
+    languages: [java]
+    severity: WARNING
+    message: Redirección a una URL dinámica
+    metadata: {cwe: ["CWE-601: Open Redirect"], confidence: LOW}
+    patterns:
+      - pattern: $RESP.sendRedirect($X)
+      - pattern-not: $RESP.sendRedirect("...")
+  - id: java-ldap-query
+    languages: [java]
+    severity: ERROR
+    message: Búsqueda LDAP con filtro dinámico
+    metadata: {cwe: ["CWE-90: LDAP Injection"], confidence: LOW}
+    pattern-either:
+      - pattern: $CTX.search($BASE, $A + $B, ...)
+      - pattern: $CTX.search($BASE, $F, $CTRL)
+  - id: java-xpath-query
+    languages: [java]
+    severity: ERROR
+    message: Expresión XPath dinámica
+    metadata: {cwe: ["CWE-643: XPath Injection"], confidence: LOW}
+    pattern-either:
+      - pattern: $X.evaluate($A + $B, ...)
+      - pattern: $X.compile($A + $B)
+  - id: java-path-traversal
+    languages: [java]
+    severity: WARNING
+    message: Archivo abierto con una ruta dinámica
+    metadata: {cwe: ["CWE-22: Path Traversal"], confidence: LOW}
+    pattern-either:
+      - pattern: new File($A + $B)
+      - pattern: new File($DIR, $NAME)
+      - pattern: new FileInputStream($A + $B)
+      - pattern: new FileOutputStream($A + $B)
+  - id: java-unsafe-reflection
+    languages: [java]
+    severity: ERROR
+    message: Clase cargada por nombre dinámico
+    metadata: {cwe: ["CWE-470: Unsafe Reflection"], confidence: LOW}
+    patterns:
+      - pattern: Class.forName($X)
+      - pattern-not: Class.forName("...")
+  - id: java-weak-random
+    languages: [java]
+    severity: WARNING
+    message: Generador de números aleatorios no criptográfico
+    metadata: {cwe: ["CWE-338: Weak PRNG"], confidence: LOW}
+    pattern-either:
+      - pattern: new java.util.Random(...)
+      - pattern: new Random(...)
+      - pattern: Math.random()
+  - id: java-weak-crypto
+    languages: [java]
+    severity: WARNING
+    message: Algoritmo criptográfico débil
+    metadata: {cwe: ["CWE-327: Broken Crypto"], confidence: LOW}
+    patterns:
+      - pattern-either:
+          - pattern: Cipher.getInstance("$ALG")
+          - pattern: MessageDigest.getInstance("$ALG")
+      - metavariable-regex:
+          metavariable: $ALG
+          regex: (?i)^(DES|DESede|RC2|RC4|MD5|SHA-?1|.*ECB.*)(/.*)?$
+  - id: java-hardcoded-password
+    languages: [java]
+    severity: WARNING
+    message: Contraseña literal
+    metadata: {cwe: ["CWE-259: Hard-coded Password"], confidence: LOW}
+    pattern-either:
+      - pattern: $DM.getConnection($URL, $USER, "...")
+      - pattern: new PasswordAuthentication($U, "...".toCharArray())
+      - patterns:
+          - pattern: String $K = "$V";
+          - metavariable-regex:
+              metavariable: $K
+              regex: (?i).*(password|passwd|pwd).*
+  - id: java-integer-arithmetic
+    languages: [java]
+    severity: INFO
+    message: Aritmética sobre un valor que puede venir de afuera
+    metadata: {cwe: ["CWE-190: Integer Overflow"], confidence: LOW}
+    pattern-either:
+      - pattern: ($T)($X + 1)
+      - pattern: ($T)($X * $X)
+      - pattern: $X * $X
+      - pattern: $X + 1

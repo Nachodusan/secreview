@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<container>
+  <testcase>
+    <file path="CWE78_OS_Command_Injection__char_environment_system_01.c">
+      <flaw line="51" name="CWE-078: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"/>
+    </file>
+  </testcase>
+</container>

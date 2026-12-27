@@ -1,0 +1,38 @@
+id: authz
+nombre: Autenticación y autorización
+# Apagado por default desde el 17/11/2026 (D-044). Sobre los 18 pares de la muestra de
+# `dev` puso 17 hallazgos, CERO aciertos y 56 de los 196 minutos de la corrida; apagarlo
+# no costó un solo hallazgo de recall. No se borra: el YAML queda y se lo puede medir de
+# nuevo con `--specialists authz`. Para volver a prenderlo, `por_default: true` y una
+# corrida que lo justifique.
+por_default: false
+max_steps: 15
+entrypoints: [api_web]
+sinks:
+  - clase: privileged_operation
+    cwe: CWE-863
+    severidad: high
+    patrones:
+      - '\.config\.set(_plugin)?\s*\('
+      - '\b(set_config_value|update_user|delete_user|remove_user|add_user|set_role|set_permission|grant)\s*\('
+      - '\b(is_admin|role|permission|perms)\b\s*(=|==|!=|in)\s*'
+    sanitizadores: >-
+      Correct: an authentication decorator or check (login_required, @require_auth, is_authenticated) on the
+      handler, AND for privileged operations an authorization check of the specific role or permission
+      (role == ADMIN, has_permission(...)) before the operation, or ownership checks (object.owner_id ==
+      current_user.id) for per-object access. A check that only runs for some code paths, or that is
+      removed/weakened by the diff, is not correct.
+    sanitizadores_patrones: ['login_required', 'is_authenticated', 'permission', 'Role\.ADMIN', 'is_admin', 'requires?_(auth|admin|role)', 'check_permission', 'abort\(40[13]\)']
+# Una ruta nueva no es un sumidero por sí misma: el disparador es la operación privilegiada, o un
+# chequeo de permisos que el diff borra (sanitizadores_patrones sobre líneas eliminadas).
+prompt: |
+  You specialize in AUTHENTICATION and AUTHORIZATION: request handlers reachable without authentication
+  (CWE-306/CWE-862), privileged operations (changing configuration, users, roles, paths, scripts) that any
+  authenticated user can perform without the right role (CWE-863), and per-object access without an
+  ownership check (CWE-639).
+  Fill the verdict like this: "source" is the request handler or API method an attacker can call, "sink"
+  is the sensitive operation, reaches_sink=true when this function really performs the operation (it is about the
+  code path inside the function, NOT about whether you found its callers), and "sanitizers"
+  lists the authentication/authorization checks with correct_for_sink=true only when the check is present
+  on every path to the sink AND checks the right role for that operation. Pay special attention to checks
+  REMOVED or weakened by the diff.

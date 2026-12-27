@@ -1,0 +1,73 @@
+id: business_logic
+nombre: Lógica de negocio (precios, cantidades e identidad que decide el cliente)
+max_steps: 15
+entrypoints: [api_web, frontend, generic]
+sinks:
+  # El "sumidero" acá no es una función peligrosa sino un CAMPO DE CONFIANZA: un valor que el
+  # servidor usa como si fuera suyo (dinero, cantidad, identidad, permisos) pero que llegó en
+  # la petición. El patrón exige que del lado derecho haya una conversión o algo que venga de
+  # la petición, para no marcar cada línea de la interfaz que muestra un precio.
+  - clase: precio_del_cliente
+    cwe: CWE-602
+    severidad: high
+    patrones:
+      - '["'']?(unit_price|unitPrice|amount|monto|importe|precio|price|total|subtotal|cost|costo)["'']?\s*(=>|:|=)\s*[^,;\n]*\b(Number|parseFloat|parseInt|float|intval|floatval|body|req|request|json|payload|params|input|POST|GET|REQUEST|it|item|producto|product|cart|carrito)\b'
+      - '\$(total|precio|price|monto|importe|amount|subtotal)\s*[.+]?=\s*[^;\n]*\$'
+      - '(?i)\b(descuento|discount|cupon|coupon|voucher)\b\s*(=>|:|=)\s*[^,;\n]*\b(body|req|request|json|payload|params|input|POST|GET)\b'
+    sanitizadores: >-
+      Correct: the server looks the price up by product id in its own catalog or database and IGNORES the
+      price that arrived in the request; or the client value is verified against a signature (HMAC) the
+      server itself produced; or the total is recomputed server-side and the payment is rejected if it does
+      not match. NOT correct: validating the price in the browser before sending it, checking that it is a
+      number, casting it with Number()/(float), checking it is positive, comparing it against a value that
+      came in the SAME request, or computing a total from client-supplied prices. Computing the total on the
+      server FROM CLIENT PRICES is not validation: the input was already wrong.
+    sanitizadores_patrones: ['(?i)(catalog|catalogo|productos?|price_?list|precios)\s*[\[\.]', '(?i)\b(select|find|findOne|get)\b.{0,40}\b(product|producto|item|price)', 'hmac', 'signature', '(?i)verify_?signature']
+  - clase: cantidad_del_cliente
+    cwe: CWE-20
+    severidad: medium
+    patrones:
+      - '["'']?(quantity|cantidad|qty|cant|units|unidades|stock)["'']?\s*(=>|:|=)\s*[^,;\n]*\b(Number|parseInt|parseFloat|int|intval|body|req|request|json|payload|params|input|POST|GET|it|item)\b'
+    sanitizadores: >-
+      Correct: reject anything that is not an integer >= 1 (and <= a sane maximum), and check it against the
+      real stock, before using it in any total. Number("-1") is -1 and parseInt("1e9") is 1: a cast is not a
+      validation. A negative quantity can turn a total into a negative or zero amount.
+    sanitizadores_patrones: ['(?i)\bif\b[^\n]{0,60}(<=?\s*0|>\s*0|<\s*1)', 'Number\.isInteger', '(?i)\bmin\b.{0,20}\bmax\b', '(?i)stock']
+  - clase: identidad_del_cliente
+    cwe: CWE-639
+    severidad: high
+    patrones:
+      - '["'']?(role|rol|is_admin|isAdmin|isStaff|admin|user_id|userId|usuario_id|owner_id|customer_id|account_id|plan|tier|credits|creditos|saldo|balance)["'']?\s*(=>|:|=)\s*[^,;\n]*\b(body|req|request|json|payload|params|input|POST|GET|REQUEST|query|cookie)\b'
+    sanitizadores: >-
+      Correct: take the identity from the authenticated session or the verified token, never from the
+      request body, and check that the object being touched belongs to that identity. NOT correct: trusting
+      a user id sent by the client, or a role field in the body, or a value read back from localStorage or a
+      cookie that the server itself did not sign.
+    sanitizadores_patrones: ['(?i)\b(session|sesion|auth|current_user|req\.user|token)\b', '(?i)verify_?(jwt|token|signature)']
+  - clase: pago_sin_confirmar
+    cwe: CWE-840
+    severidad: medium
+    patrones:
+      - '(?i)["'']?(back_urls|success_url|auto_return|return_url|init_point)["'']?\s*(=>|:|=)'
+      - '(?i)(checkout|pago|payment).{0,12}(ok|success|exito|approved)'
+    sanitizadores: >-
+      Correct: the order is only marked as paid when the SERVER confirms it — a webhook/IPN whose signature
+      is verified, or a server-to-server query of the payment id against the payment provider's API. NOT
+      correct: treating the browser landing on the success URL as proof of payment (anyone can open that
+      URL), or trusting query parameters the provider appends to the redirect without verifying them.
+    sanitizadores_patrones: ['(?i)webhook', '(?i)\bipn\b', '(?i)notification_url', '(?i)payment.{0,20}(get|find|query|verify)', '(?i)x-signature']
+prompt: |
+  You specialize in BUSINESS LOGIC flaws: values the server treats as trustworthy that actually arrived in
+  the request. Prices and totals (CWE-602), quantities and stock (CWE-20), identity and roles (CWE-639),
+  and treating a payment as completed without server-side confirmation (CWE-840).
+  These bugs do not look dangerous line by line: nothing is being injected or executed. The question is
+  always the same — IF THE ATTACKER CHANGES THIS VALUE IN THE REQUEST, DOES THE SERVER NOTICE? Anyone can
+  send any body to an HTTP endpoint with curl: the browser, its form, and its JavaScript are not a
+  constraint on what arrives. So "the page only sends the catalog price" is never an answer.
+  Fill the verdict like this: "source" is where the value enters from the request, "sink" is where the
+  server USES it as if it were its own (builds the payment, grants access, updates the balance),
+  attacker_controlled=true when the value is part of the request body/query/headers/cookies, and
+  "sanitizers" lists only server-side re-derivation or cryptographic verification — a cast, a check that a
+  number is positive, or any validation done in the browser has correct_for_sink=false.
+  If the code only READS a price to show it on screen, that is not a finding. If the same code later sends
+  that price to a payment provider or stores it as the amount owed, it is.

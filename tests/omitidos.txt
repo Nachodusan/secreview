@@ -1,0 +1,5 @@
+tests/test_llm_audit_rules.py::test_clean_cases_without_sink_are_not_flagged  # corre sobre corpus/llm_audit
+tests/test_llm_audit_rules.py::test_collect_groups_and_report_hides_not_vulnerable  # corre sobre corpus/llm_audit
+tests/test_llm_audit_rules.py::test_corpus_shape  # corre sobre corpus/llm_audit
+tests/test_llm_audit_rules.py::test_every_vulnerable_case_is_a_candidate  # corre sobre corpus/llm_audit
+tests/test_pilar2_agrupamiento.py::test_el_criterio_esta_commiteado_y_nombra_sus_cantidades  # lee un criterio de results/pilar2/

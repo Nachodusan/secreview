@@ -1,0 +1,7 @@
+.venv
+__pycache__/
+*.pyc
+.pytest_cache/
+# Caché de llamadas al modelo y bases de CodeQL
+.cache/
+.DS_Store

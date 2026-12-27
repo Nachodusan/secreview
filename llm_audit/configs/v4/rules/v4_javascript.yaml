@@ -1,0 +1,148 @@
+# GENERADO por gen_v4.py: no editar a mano. Reglas que v4 agrega sobre llm_audit/rules (v2).
+rules:
+- id: v4-js-http-param-to-xss
+  languages:
+  - javascript
+  - typescript
+  severity: WARNING
+  message: Dato de un parámetro HTTP llega a HTML o a un enlace
+  metadata:
+    cwe:
+    - CWE-79
+    llm_class: xss
+    source_kind: http_param
+    confidence: MEDIUM
+    family: v4
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: $REQ.body
+    - pattern: $REQ.query
+    - pattern: $REQ.params
+    - pattern: $REQ.headers
+    - pattern: await $REQ.json()
+    - pattern: await $REQ.formData()
+    - pattern: await $REQ.text()
+    - pattern: new URL($REQ.url).searchParams
+  pattern-sinks:
+  - pattern-either:
+    - pattern: $EL.innerHTML = $X
+    - pattern: $EL.outerHTML = $X
+    - pattern: $EL.insertAdjacentHTML($P, $X)
+    - pattern: document.write(...)
+    - pattern: '<$T dangerouslySetInnerHTML={{__html: $X}} />'
+    - pattern: <$T innerHTML={$X} />
+    - pattern: <$T href={$X} />
+    - pattern: <$T src={$X} />
+    - pattern: $RES.send(...)
+    - pattern: $RES.write(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: DOMPurify.sanitize(...)
+    - pattern: sanitizeHtml(...)
+    - pattern: escapeHtml(...)
+    - pattern: escape(...)
+    - pattern: he.encode(...)
+    - pattern: xss(...)
+    - pattern: isSafeUrl(...)
+    - pattern: sanitizeUrl(...)
+- id: v4-js-api-arg-to-xss
+  languages:
+  - javascript
+  - typescript
+  severity: WARNING
+  message: Dato de un argumento de una función pública llega a HTML o a un enlace
+  metadata:
+    cwe:
+    - CWE-79
+    llm_class: xss
+    source_kind: api_arg
+    confidence: LOW
+    family: v4
+  mode: taint
+  pattern-sources:
+  - patterns:
+    - pattern-either:
+      - pattern-inside: function $F(..., $P, ...) { ... }
+      - pattern-inside: async function $F(..., $P, ...) { ... }
+      - pattern-inside: class $C { ... $F(..., $P, ...) { ... } ... }
+      - pattern-inside: class $C { ... async $F(..., $P, ...) { ... } ... }
+      - pattern-inside: ($P, ...) => { ... }
+    - metavariable-regex:
+        metavariable: $P
+        regex: (?i)^(path|paths|file|files|filename|file_name|filepath|file_path|fname|dir|dirname|directory|folder|root|root_path|local_path|dst|dst_path|dest|destination|src|source|archive|url|urls|uri|link|href|endpoint|base_url|api_base|api_url|resource|image_url|image_source|code|command|cmd|script|expr|expression|formula|template|query|statement|serialized|payload|blob|module|module_name|module_path|cls_name|class_name|key|keys|name|field_type|type_str|item|value|data)$
+    - focus-metavariable: $P
+  - patterns:
+    - pattern-either:
+      - pattern-inside: function $F(..., $P, ...) { ... }
+      - pattern-inside: async function $F(..., $P, ...) { ... }
+      - pattern-inside: class $C { ... $F(..., $P, ...) { ... } ... }
+      - pattern-inside: class $C { ... async $F(..., $P, ...) { ... } ... }
+      - pattern-inside: ($P, ...) => { ... }
+    - metavariable-regex:
+        metavariable: $P
+        regex: (?i)^(html|content|markup|message|text|body|description|label|title|url|href|src|link|icon|svg)$
+    - focus-metavariable: $P
+  pattern-sinks:
+  - pattern-either:
+    - pattern: $EL.innerHTML = $X
+    - pattern: $EL.outerHTML = $X
+    - pattern: $EL.insertAdjacentHTML($P, $X)
+    - pattern: document.write(...)
+    - pattern: '<$T dangerouslySetInnerHTML={{__html: $X}} />'
+    - pattern: <$T innerHTML={$X} />
+    - pattern: <$T href={$X} />
+    - pattern: <$T src={$X} />
+    - pattern: $RES.send(...)
+    - pattern: $RES.write(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: DOMPurify.sanitize(...)
+    - pattern: sanitizeHtml(...)
+    - pattern: escapeHtml(...)
+    - pattern: escape(...)
+    - pattern: he.encode(...)
+    - pattern: xss(...)
+    - pattern: isSafeUrl(...)
+    - pattern: sanitizeUrl(...)
+- id: v4-js-api-arg-props-to-xss
+  languages:
+  - javascript
+  - typescript
+  severity: WARNING
+  message: Dato de props de un componente llega a HTML o a un enlace
+  metadata:
+    cwe:
+    - CWE-79
+    llm_class: xss
+    source_kind: api_arg
+    confidence: LOW
+    family: v4
+  mode: taint
+  pattern-sources:
+  - pattern-either:
+    - pattern: props.$X
+    - pattern: props.$X.$Y
+    - pattern: props.$X.$Y.$Z
+  pattern-sinks:
+  - pattern-either:
+    - pattern: $EL.innerHTML = $X
+    - pattern: $EL.outerHTML = $X
+    - pattern: $EL.insertAdjacentHTML($P, $X)
+    - pattern: document.write(...)
+    - pattern: '<$T dangerouslySetInnerHTML={{__html: $X}} />'
+    - pattern: <$T innerHTML={$X} />
+    - pattern: <$T href={$X} />
+    - pattern: <$T src={$X} />
+    - pattern: $RES.send(...)
+    - pattern: $RES.write(...)
+  pattern-sanitizers:
+  - pattern-either:
+    - pattern: DOMPurify.sanitize(...)
+    - pattern: sanitizeHtml(...)
+    - pattern: escapeHtml(...)
+    - pattern: escape(...)
+    - pattern: he.encode(...)
+    - pattern: xss(...)
+    - pattern: isSafeUrl(...)
+    - pattern: sanitizeUrl(...)

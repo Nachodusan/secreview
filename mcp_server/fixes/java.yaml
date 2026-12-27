@@ -1,0 +1,10 @@
+arreglos:
+  - id: digest-debil-a-sha256
+    cwe: [CWE-327]
+    lenguajes: [java]
+    buscar: '\bMessageDigest\.getInstance\(\s*"(?:MD5|MD2|SHA-?1)"\s*\)'
+    reemplazar: 'MessageDigest.getInstance("SHA-256")'
+    porque: >-
+      MD5 y SHA-1 tienen colisiones conocidas: dos entradas distintas pueden dar el mismo
+      resumen, así que no sirven para integridad ni para firmas. SHA-256 es el reemplazo directo.
+    cambia_comportamiento: true

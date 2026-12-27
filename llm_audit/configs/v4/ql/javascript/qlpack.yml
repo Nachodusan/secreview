@@ -1,0 +1,4 @@
+name: secreview/llm-audit-v4-javascript
+version: 0.1.0
+dependencies:
+  codeql/javascript-all: "*"

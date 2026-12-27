@@ -1,0 +1,26 @@
+id: deserialization
+nombre: Deserialización insegura
+max_steps: 12
+entrypoints: [api_web, bot, cli, generic]
+sinks:
+  - clase: deserialize
+    cwe: CWE-502
+    severidad: high
+    patrones:
+      - '\b(pickle|cPickle|_pickle|dill|cloudpickle|shelve|marshal)\.(loads?|open|Unpickler)\s*\('
+      - '\byaml\.(load|load_all|unsafe_load|full_load)\s*\('
+      - '\bjsonpickle\.decode\s*\('
+      - '\btorch\.load\s*\('
+      - '\bjoblib\.load\s*\('
+      - '\bnumpy\.load\s*\(.*allow_pickle\s*=\s*True'
+      - '\bunserialize\s*\('
+    sanitizadores: >-
+      Correct: a data-only format (json.loads), yaml.safe_load or yaml.load(..., Loader=yaml.SafeLoader),
+      torch.load(..., weights_only=True), or an HMAC signature verified BEFORE deserializing with a secret the
+      attacker cannot know. NOT correct: checking a file extension, a size limit, or try/except around loads.
+    sanitizadores_patrones: ['safe_load\(', 'SafeLoader', 'weights_only\s*=\s*True', 'hmac\.compare_digest']
+prompt: |
+  You specialize in INSECURE DESERIALIZATION (CWE-502): attacker-controlled bytes reaching a deserializer
+  that can instantiate arbitrary objects (pickle, yaml.load with the default Loader, marshal, dill,
+  jsonpickle, torch.load without weights_only). Data loaded from a file counts as attacker-controlled only
+  if an attacker can write or upload that file.

@@ -1,0 +1,320 @@
+# Reglas Semgrep de llm_audit para JavaScript/TypeScript. Recall alto, precisión baja a
+# propósito: el modelo local decide después. Ver python.yaml.
+rules:
+  # ---------------------------------------------------------------- 1. prompt injection
+  - id: llm-js-untrusted-input-in-prompt
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Datos del request llegan al system prompt o a un prompt armado
+    metadata: {cwe: ["CWE-1427: Improper Neutralization of Input Used for LLM Prompting"],
+               llm_class: prompt_injection, confidence: LOW}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $REQ.body
+          - pattern: $REQ.query
+          - pattern: $REQ.params
+          - pattern: await $REQ.json()
+          - pattern: await $REQ.formData()
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: '{role: "system", content: $X}'
+              - pattern: '{role: "developer", content: $X}'
+              - pattern: '$C.messages.create({..., system: $X, ...})'
+              - pattern: new SystemMessage($X)
+              - pattern: '["system", $X]'
+              - pattern: PromptTemplate.fromTemplate($X)
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - pattern: $LLM.invoke($X, ...)
+              - pattern: $LLM.complete($X, ...)
+              - pattern: '$C.completions.create({..., prompt: $X, ...})'
+              - pattern: '$O.generate({..., prompt: $X, ...})'
+          - focus-metavariable: $X
+          - pattern-either:
+              - pattern: '`...${...}...`'
+              - pattern: $A + $B
+
+  # ---------------------------------------------------------------- 2. insecure output handling
+  - id: llm-js-output-to-code-exec
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Salida de un LLM llega a eval / new Function / vm
+    metadata: {cwe: ["CWE-94: Code Injection"], llm_class: insecure_output_handling, confidence: MEDIUM}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $R.choices[$I].message.content
+          - pattern: $R.choices[$I].message.tool_calls
+          - pattern: $R.choices[$I].text
+          - pattern: $R.output_text
+          - pattern: $R.content[$I].text
+          - pattern: $R.content[$I].input
+          - pattern: $R.message.content
+          - pattern: $R.response
+          - pattern: await $LLM.invoke(...)
+          - pattern: await $LLM.call(...)
+          - pattern: await $LLM.complete(...)
+          - pattern: await $ENGINE.query(...)
+          - pattern: await generateText(...)
+          - pattern: (await generateText(...)).text
+    pattern-sinks:
+      - pattern-either:
+          - pattern: eval(...)
+          - pattern: new Function(...)
+          - pattern: Function(...)
+          - pattern: vm.runInNewContext(...)
+          - pattern: vm.runInThisContext(...)
+          - pattern: new vm.Script(...)
+          - pattern: setTimeout($S, ...)
+
+  - id: llm-js-output-to-shell
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Salida de un LLM llega a un comando del sistema
+    metadata: {cwe: ["CWE-78: OS Command Injection"], llm_class: insecure_output_handling, confidence: MEDIUM}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $R.choices[$I].message.content
+          - pattern: $R.choices[$I].message.tool_calls
+          - pattern: $R.choices[$I].text
+          - pattern: $R.output_text
+          - pattern: $R.content[$I].text
+          - pattern: $R.content[$I].input
+          - pattern: $R.message.content
+          - pattern: $R.response
+          - pattern: await $LLM.invoke(...)
+          - pattern: await $LLM.call(...)
+          - pattern: await $LLM.complete(...)
+          - pattern: await $ENGINE.query(...)
+          - pattern: await generateText(...)
+          - pattern: (await generateText(...)).text
+    pattern-sinks:
+      - pattern-either:
+          - pattern: $CP.exec(...)
+          - pattern: $CP.execSync(...)
+          - pattern: $CP.spawn(...)
+          - pattern: $CP.spawnSync(...)
+          - pattern: $CP.execFile(...)
+          - pattern: exec(...)
+          - pattern: execSync(...)
+          - pattern: spawn(...)
+          - pattern: execa(...)
+
+  - id: llm-js-output-to-sql
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Salida de un LLM llega a una consulta SQL
+    metadata: {cwe: ["CWE-89: SQL Injection"], llm_class: insecure_output_handling, confidence: MEDIUM}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $R.choices[$I].message.content
+          - pattern: $R.choices[$I].message.tool_calls
+          - pattern: $R.choices[$I].text
+          - pattern: $R.output_text
+          - pattern: $R.content[$I].text
+          - pattern: $R.content[$I].input
+          - pattern: $R.message.content
+          - pattern: $R.response
+          - pattern: await $LLM.invoke(...)
+          - pattern: await $LLM.call(...)
+          - pattern: await $LLM.complete(...)
+          - pattern: await $ENGINE.query(...)
+          - pattern: await generateText(...)
+          - pattern: (await generateText(...)).text
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.query($Q, ...)
+              - pattern: $DB.execute($Q, ...)
+              - pattern: $DB.raw($Q, ...)
+              - pattern: $DB.$queryRawUnsafe($Q, ...)
+              - pattern: $DB.$executeRawUnsafe($Q, ...)
+              - pattern: $DB.prepare($Q)
+              - pattern: $DB.exec($Q)
+          - focus-metavariable: $Q
+
+  - id: llm-js-output-to-path
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Salida de un LLM llega a una ruta de archivo
+    metadata: {cwe: ["CWE-22: Path Traversal"], llm_class: insecure_output_handling, confidence: LOW}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $R.choices[$I].message.content
+          - pattern: $R.choices[$I].message.tool_calls
+          - pattern: $R.choices[$I].text
+          - pattern: $R.output_text
+          - pattern: $R.content[$I].text
+          - pattern: $R.content[$I].input
+          - pattern: $R.message.content
+          - pattern: $R.response
+          - pattern: await $LLM.invoke(...)
+          - pattern: await $LLM.call(...)
+          - pattern: await $LLM.complete(...)
+          - pattern: await $ENGINE.query(...)
+          - pattern: await generateText(...)
+          - pattern: (await generateText(...)).text
+    pattern-sinks:
+      - pattern-either:
+          - pattern: fs.$F(...)
+          - pattern: fsp.$F(...)
+          - pattern: $RES.sendFile(...)
+          - pattern: $RES.download(...)
+          - pattern: readFile(...)
+          - pattern: writeFile(...)
+          - pattern: unlink(...)
+          - pattern: rm(...)
+
+  - id: llm-js-output-to-html
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Salida de un LLM llega a HTML sin escapar
+    metadata: {cwe: ["CWE-79: Cross-site Scripting"], llm_class: insecure_output_handling, confidence: LOW}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $R.choices[$I].message.content
+          - pattern: $R.choices[$I].message.tool_calls
+          - pattern: $R.choices[$I].text
+          - pattern: $R.output_text
+          - pattern: $R.content[$I].text
+          - pattern: $R.content[$I].input
+          - pattern: $R.message.content
+          - pattern: $R.response
+          - pattern: await $LLM.invoke(...)
+          - pattern: await $LLM.call(...)
+          - pattern: await $LLM.complete(...)
+          - pattern: await $ENGINE.query(...)
+          - pattern: await generateText(...)
+          - pattern: (await generateText(...)).text
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: escapeHtml(...)
+          - pattern: escape(...)
+          - pattern: DOMPurify.sanitize(...)
+          - pattern: sanitizeHtml(...)
+          - pattern: he.encode(...)
+          - pattern: xss(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: $RES.send(...)
+          - pattern: $RES.write(...)
+          - pattern: $RES.end(...)
+          - pattern: new Response(...)
+          - pattern: $EL.innerHTML = $X
+          - pattern: $EL.outerHTML = $X
+          - pattern: $EL.insertAdjacentHTML(...)
+          - pattern: document.write(...)
+          - pattern: marked.parse(...)
+          - pattern: marked(...)
+          - pattern: '<$T dangerouslySetInnerHTML={{__html: $X}} />'
+
+  - id: llm-js-output-to-http
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Salida de un LLM decide la URL de un request HTTP del servidor
+    metadata: {cwe: ["CWE-918: Server-Side Request Forgery"], llm_class: insecure_output_handling, confidence: LOW}
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: $R.choices[$I].message.content
+          - pattern: $R.choices[$I].message.tool_calls
+          - pattern: $R.choices[$I].text
+          - pattern: $R.output_text
+          - pattern: $R.content[$I].text
+          - pattern: $R.content[$I].input
+          - pattern: $R.message.content
+          - pattern: $R.response
+          - pattern: await $LLM.invoke(...)
+          - pattern: await $LLM.call(...)
+          - pattern: await $LLM.complete(...)
+          - pattern: await $ENGINE.query(...)
+          - pattern: await generateText(...)
+          - pattern: (await generateText(...)).text
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fetch($U, ...)
+              - pattern: axios($U, ...)
+              - pattern: axios.$M($U, ...)
+              - pattern: got($U, ...)
+              - pattern: http.get($U, ...)
+              - pattern: https.get($U, ...)
+              - pattern: http.request($U, ...)
+              - pattern: https.request($U, ...)
+          - focus-metavariable: $U
+
+  # ---------------------------------------------------------------- 3. excessive agency
+  - id: llm-js-agent-tool-destructive-action
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Tool de un agente con una acción destructiva o con efectos externos; revisar si hay confirmación humana o chequeo de permisos
+    metadata: {cwe: ["CWE-862: Missing Authorization"], llm_class: excessive_agency, confidence: LOW}
+    patterns:
+      - pattern-either:
+          - pattern-inside: tool($FN, ...)
+          - pattern-inside: 'new DynamicTool({...})'
+          - pattern-inside: 'new DynamicStructuredTool({...})'
+          - pattern-inside: '$S.tool($NAME, ...)'
+          - pattern-inside: '$S.registerTool($NAME, ...)'
+          - pattern-inside: 'tool({..., execute: $FN, ...})'
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: fs.$F(...)
+                  - pattern: fsp.$F(...)
+              - metavariable-regex: {metavariable: $F, regex: '^(rm|rmSync|rmdir|rmdirSync|unlink|unlinkSync|writeFile|writeFileSync|appendFile|appendFileSync|rename|renameSync)$'}
+          - pattern: $CP.exec(...)
+          - pattern: $CP.execSync(...)
+          - pattern: $CP.spawn(...)
+          - pattern: exec(...)
+          - pattern: execSync(...)
+          - pattern: '$X.sendMail(...)'
+          - pattern: 'fetch($U, {..., method: $M, ...})'
+          - pattern: axios.post(...)
+          - pattern: axios.delete(...)
+          - pattern: '$DB.$M.delete(...)'
+          - pattern: '$DB.$M.deleteMany(...)'
+          - pattern: stripe.$X.create(...)
+
+  # ---------------------------------------------------------------- 4. sensitive data
+  - id: llm-js-hardcoded-api-key
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: API key o secreto escrito en el código
+    metadata: {cwe: ["CWE-798: Hard-coded Credentials"], llm_class: sensitive_data_leakage, confidence: MEDIUM}
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: '{..., apiKey: "$V", ...}'
+              - pattern: '{..., api_key: "$V", ...}'
+              - pattern: '{..., token: "$V", ...}'
+          - metavariable-regex: {metavariable: $V, regex: '^[A-Za-z0-9_\-\.]{16,}$'}
+      - patterns:
+          - pattern-either:
+              - pattern: $NAME = "$V"
+          - metavariable-regex: {metavariable: $V, regex: '^(sk-(proj-|ant-)?[A-Za-z0-9_\-]{20,}|hf_[A-Za-z0-9]{30,}|AIza[0-9A-Za-z_\-]{35}|gsk_[A-Za-z0-9]{40,}|xai-[A-Za-z0-9]{40,})$'}
+
+  - id: llm-js-secret-sent-to-model
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Un secreto del entorno llega al contenido que se manda al modelo
+    metadata: {cwe: ["CWE-200: Exposure of Sensitive Information"], llm_class: sensitive_data_leakage, confidence: LOW}
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern: process.env.$K
+          - metavariable-regex: {metavariable: $K, regex: '(?i).*(key|secret|token|passw|credential).*'}
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: '{role: $R, content: $X}'
+              - pattern: '$C.messages.create({..., system: $X, ...})'
+              - pattern: $LLM.invoke($X, ...)
+          - focus-metavariable: $X

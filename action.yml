@@ -1,0 +1,100 @@
+name: secreview
+description: >
+  Revisa el diff de un pull request con el motor de secreview y deja los hallazgos como
+  comentarios. Corre sólo con reglas: en un runner no hay modelo local, y mandar el código a un
+  proveedor remoto rompería la promesa de que no sale de la máquina.
+author: Nachodusan
+
+inputs:
+  repo:
+    description: Ruta del repositorio a revisar, relativa al workspace.
+    required: false
+    default: "."
+  pr:
+    description: Número del pull request. Por default, el del evento.
+    required: false
+    default: ${{ github.event.pull_request.number }}
+  base:
+    description: Ref o sha base del PR. Por default, el sha base del evento.
+    required: false
+    default: ${{ github.event.pull_request.base.sha }}
+  head:
+    description: Ref o sha de la rama del PR. Por default, el sha del evento.
+    required: false
+    default: ${{ github.event.pull_request.head.sha }}
+  comentar:
+    description: "'si' deja los comentarios; 'no' sólo los imprime en el log (para probar)."
+    required: false
+    default: "si"
+  fallar-si:
+    description: "'nunca' (default) o 'alto' para que el check falle con un hallazgo high."
+    required: false
+    default: "nunca"
+  python:
+    description: Versión de Python.
+    required: false
+    default: "3.12"
+
+outputs:
+  informe:
+    description: Ruta del JSON con los hallazgos.
+    value: ${{ steps.revisar.outputs.informe }}
+
+runs:
+  using: composite
+  steps:
+    - name: Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python }}
+
+    # Semgrep va en SU PROPIO entorno, y no es prolijidad: **semgrep pinea `mcp==1.29.0`** y el
+    # proyecto pide `mcp>=2.3.0`. En el mismo entorno, el 2.x le rompe el CLI de semgrep, que
+    # importa `mcp.server.fastmcp`, un módulo que en 2.x no existe. Lo encontró la primera
+    # corrida de esta action; en una máquina no se ve, porque ahí semgrep viene de brew o pipx.
+    #
+    # Y por las dudas, el motor de CI se instala **sin** el extra del SDK: lo necesita el
+    # servidor por stdio, no `run_rules_tier`. Dos arreglos independientes para el mismo choque.
+    - name: Semgrep, aislado
+      shell: bash
+      run: |
+        python -m venv "${RUNNER_TEMP}/semgrep-venv"
+        "${RUNNER_TEMP}/semgrep-venv/bin/python" -m pip install --quiet --upgrade pip
+        "${RUNNER_TEMP}/semgrep-venv/bin/python" -m pip install --quiet semgrep
+        echo "${RUNNER_TEMP}/semgrep-venv/bin" >> "$GITHUB_PATH"
+
+    # Las dependencias se piden al propio instalador, que las lee del pyproject: así no hay una
+    # segunda lista acá que se desincronice con la del proyecto.
+    - name: Dependencias del motor
+      shell: bash
+      run: |
+        python -m pip install --quiet --upgrade pip
+        python -m pip install --quiet $(python "${{ github.action_path }}/scripts/instalar.py" --listar-dependencias base)
+        semgrep --version
+        python -c "import semgrep" 2>/dev/null && echo "OJO: semgrep quedó en el entorno del motor" || echo "semgrep está aislado, como debe"
+
+    - name: Revisar el diff
+      id: revisar
+      shell: bash
+      working-directory: ${{ inputs.repo }}
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PYTHONPATH: ${{ github.action_path }}
+      run: |
+        informe="${RUNNER_TEMP:-/tmp}/secreview.json"
+        publicar=""
+        if [ "${{ inputs.comentar }}" = "si" ]; then publicar="--publicar"; fi
+        python "${{ github.action_path }}/scripts/pr_review.py" \
+          --repo . \
+          --base "${{ inputs.base }}" \
+          --head "${{ inputs.head }}" \
+          --pr "${{ inputs.pr }}" \
+          --repo-slug "${{ github.repository }}" \
+          --salida "$informe" \
+          --fallar-si "${{ inputs.fallar-si }}" \
+          $publicar
+        echo "informe=$informe" >> "$GITHUB_OUTPUT"
+
+branding:
+  icon: shield
+  color: blue

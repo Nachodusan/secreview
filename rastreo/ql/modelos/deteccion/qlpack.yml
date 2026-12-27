@@ -1,0 +1,8 @@
+name: secreview/rastreo-modelos-deteccion
+version: 0.1.0
+library: true
+extensionTargets:
+  codeql/python-all: "*"
+  secreview/rastreo-python: "*"
+dataExtensions:
+  - modelos/**/*.model.yml

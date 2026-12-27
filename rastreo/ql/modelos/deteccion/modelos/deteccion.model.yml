@@ -1,0 +1,24 @@
+# Prende las FUENTES DE DETECCIÓN del pase de comando.
+#
+# Este pack no define una sola fuente: prende un modo, y las fuentes están escritas en QL dentro
+# de `comando_externo.ql`. Es a propósito, y por dos razones.
+#
+# 1. **La forma no es un módulo, es un decorador.** "Una función expuesta a un modelo como tool"
+#    se reconoce por el nombre del decorador —`function_tool`, `tool`— y no por el paquete de
+#    donde sale: `cai` importa el SDK de agentes de OpenAI bajo su propio namespace
+#    (`cai.sdk.agents`), y una lista de módulos no lo alcanzaría. MaD necesita una ruta de módulo;
+#    QL puede mirar el decorador. Es el mismo mecanismo que `esToolMcp` ya usaba.
+#
+# 2. **Para que la asimetría se pueda comprobar.** Si estas fuentes entraran como `remote` en MaD,
+#    serían indistinguibles de las de supresión y alimentarían el camino que suprime, que es
+#    exactamente lo que el criterio prohíbe. Separadas por modo, la query emite sus flujos con
+#    preguntas propias (`alcanza_det`, `sin_barrera_*_det`) y el pase no puede confundirlas.
+#
+# Sin este pack el predicado queda vacío y la query corre **idéntica** a la corrida medida en
+# `results/rastreo/comando_12_enteros.md`. Eso es lo que hace verificable la condición dura 2.
+extensions:
+  - addsTo:
+      pack: secreview/rastreo-python
+      extensible: secreviewModo
+    data:
+      - ["deteccion"]

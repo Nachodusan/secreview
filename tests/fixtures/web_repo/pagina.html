@@ -1,0 +1,17 @@
+<!doctype html>
+<html>
+<head>
+  <script src="https://cdn.example.com/lib.js"></script>
+  <script type="application/json">{"no": "es codigo"}</script>
+</head>
+<body>
+  <div id="salida"></div>
+  <script>
+    function pintar(nombre) {
+      var el = document.getElementById('salida');
+      el.innerHTML = '<b>' + nombre + '</b>';
+    }
+    pintar(location.hash.slice(1));
+  </script>
+</body>
+</html>

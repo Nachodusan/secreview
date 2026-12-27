@@ -1,0 +1,68 @@
+id: path_traversal
+nombre: Path traversal (apertura de archivos por ruta, extracción de archivos comprimidos)
+# APAGADO POR DEFAULT desde el 18/11/2026. Path traversal queda cubierto por el tier de
+# reglas + triaje, que lo encuentran mucho más barato.
+#
+# Dos mediciones independientes, y las dos dicen lo mismo: este especialista se come la mitad
+# de la corrida para un acierto.
+#
+#   D-043 · 18 pares de la muestra de `dev`, con este sumidero ancho:
+#     56 hallazgos, 1 acierto (1,8 % de precisión), 88 candidatos, 528 llamadas al modelo,
+#     105,5 de los 195,9 minutos de la corrida (54 %). Saca 56 de los 88 hallazgos del agente.
+#
+#   Epílogo de D-045 · 35 pares prerregistrados, con `path_traversal_narrow` en su lugar:
+#     el rediseño tampoco funcionó. 0 aciertos y 10 falsos entre los verificados, 1 acierto y
+#     70 falsos contando todo, y 123 de los 237 minutos (52 %). Angostar el sumidero bajó el
+#     volumen 40 % por par y NO mejoró la precisión (1,5 % contra 1,8 %).
+#
+# O sea: el problema no es que el sumidero sea ancho. Es el especialista, en las dos formas
+# que se probaron. Se apaga como se apagó `authz` en D-044, por el mismo motivo y con dos
+# veces más evidencia.
+#
+# No se borra: se lo puede medir de nuevo con `--specialists path_traversal,...`. Para volver
+# a prenderlo, `por_default: true` y una corrida que lo justifique. La hipótesis que quedó
+# abierta y podría cambiar esto está en el ROADMAP: la política de confianza descarta
+# hallazgos correctos (el caso `rgp8`, con el CWE correcto y confianza 0,2).
+por_default: false
+max_steps: 15
+entrypoints: [api_web, bot, cli, generic]
+sinks:
+  - clase: file_path
+    cwe: CWE-22
+    severidad: high
+    patrones:
+      - '(?<![\w.])open\s*\('
+      - '\b(send_file|send_from_directory|FileResponse|static_file)\s*\('
+      - '\bos\.(remove|unlink|rmdir|makedirs|mkdir|rename|replace|listdir|chmod|chown)\s*\('
+      - '\bshutil\.(rmtree|copy|copyfile|copy2|move|copytree)\s*\('
+      - '\.(read_text|read_bytes|write_text|write_bytes|unlink|mkdir)\s*\('
+      - '\bos\.path\.join\s*\('
+      - '\bfs\.(readFile|readFileSync|writeFile|writeFileSync|createReadStream|unlink)\s*\('
+      - '\bres\.(sendFile|download)\s*\('
+      - '["''](_?(folder|dir|directory|path|filename|file_path))["'']\s*:'   # valor guardado como ruta
+      - '\b(file_get_contents|file_put_contents|readfile|scandir|move_uploaded_file|opendir)\s*\('
+      - '\b(fopen|unlink|rename|copy|mkdir|rmdir|chmod|filesize|getimagesize|is_file|file_exists)\s*\(\s*\$'
+      - '(?<![#\w])(include|require)(_once)?\s*[\($"\x27]'
+    sanitizadores: >-
+      Correct for a file path: take only the base name (os.path.basename / werkzeug secure_filename) of the
+      user value, or resolve the full path (os.path.realpath / Path.resolve) and check that it stays inside
+      the intended directory (startswith(base + os.sep) or os.path.commonpath), or an allow-list of exact
+      names. NOT correct: removing "../" or ".." with a single str.replace (bypassable with "....//"),
+      lstrip("/"), checking only the prefix of the RAW user string, or html/url escaping.
+    sanitizadores_patrones: ['secure_filename\(', 'realpath\(', 'abspath\(', 'normpath\(', 'commonpath\(', '\.resolve\(\)', 'safejoin\(', 'basename\(', '\.startswith\(', 'is_relative_to\(', '\.replace\(\s*["'']\.\.']
+  - clase: archive_extract
+    cwe: CWE-22
+    severidad: high
+    patrones:
+      - '\.extractall\s*\('
+      - '\.extract\s*\('
+    sanitizadores: >-
+      Each member name must be validated (resolved path inside the destination) before extracting; Python
+      3.12+ tarfile.extractall(filter="data") is correct.
+    sanitizadores_patrones: ['filter\s*=\s*["'']data["'']', 'is_within_directory\(']
+prompt: |
+  You specialize in PATH TRAVERSAL (CWE-22): an attacker-controlled value used to build a file system path
+  that is opened, read, written, deleted, served or extracted. Also consider values stored now and used as
+  a directory later (for example a folder name saved in the database that downloads are written into):
+  if you can see the value being stored as a path but cannot see where it is later used, say which hop is
+  missing instead of inventing it.

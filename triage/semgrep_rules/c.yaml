@@ -1,0 +1,109 @@
+# Reglas locales de Semgrep para C/C++ (recall alto, precisión baja a propósito).
+rules:
+  - id: c-unbounded-copy
+    languages: [c, cpp]
+    severity: ERROR
+    message: Copia a un buffer sin límite verificado
+    metadata: {cwe: ["CWE-120: Buffer Overflow"], confidence: LOW}
+    pattern-either:
+      - pattern: strcpy(...)
+      - pattern: strcat(...)
+      - pattern: wcscpy(...)
+      - pattern: wcscat(...)
+      - pattern: sprintf(...)
+      - pattern: memcpy($D, $S, $N)
+      - pattern: memmove($D, $S, $N)
+      - pattern: strncpy($D, $S, $N)
+      - pattern: strncat($D, $S, $N)
+      - pattern: $BUF[$I] = $V
+  - id: c-format-string
+    languages: [c, cpp]
+    severity: ERROR
+    message: Cadena de formato no literal
+    metadata: {cwe: ["CWE-134: Uncontrolled Format String"], confidence: LOW}
+    pattern-either:
+      - patterns:
+          - pattern: printf($F, ...)
+          - pattern-not: printf("...", ...)
+      - patterns:
+          - pattern: fprintf($S, $F, ...)
+          - pattern-not: fprintf($S, "...", ...)
+      - patterns:
+          - pattern: snprintf($B, $N, $F, ...)
+          - pattern-not: snprintf($B, $N, "...", ...)
+      - patterns:
+          - pattern: vprintf($F, ...)
+          - pattern-not: vprintf("...", ...)
+  - id: c-command-exec
+    languages: [c, cpp]
+    severity: ERROR
+    message: Ejecución de un comando con datos dinámicos
+    metadata: {cwe: ["CWE-78: OS Command Injection"], confidence: LOW}
+    pattern-either:
+      - patterns:
+          - pattern: system($X)
+          - pattern-not: system("...")
+      - patterns:
+          - pattern: popen($X, ...)
+          - pattern-not: popen("...", ...)
+      - pattern: execl(...)
+      - pattern: execlp(...)
+      - pattern: _execl(...)
+  - id: c-integer-arithmetic
+    languages: [c, cpp]
+    severity: INFO
+    message: Aritmética que puede desbordar
+    metadata: {cwe: ["CWE-190: Integer Overflow"], confidence: LOW}
+    pattern-either:
+      - pattern: $X * $X
+      - pattern: $X + 1
+      - pattern: $X++
+      - pattern: malloc($N * $M)
+  - id: c-use-after-free
+    languages: [c, cpp]
+    severity: ERROR
+    message: Uso de un puntero después de liberarlo
+    metadata: {cwe: ["CWE-416: Use After Free"], confidence: LOW}
+    patterns:
+      - pattern-either:
+          - pattern: |
+              free($P);
+              ...
+              $F(..., $P, ...);
+          - pattern: |
+              delete $P;
+              ...
+              $F(..., $P, ...);
+          - pattern: |
+              free($P);
+              ...
+              $P->$M;
+      - pattern-not: |
+          free($P);
+          ...
+          $P = $X;
+          ...
+  - id: c-null-dereference
+    languages: [c, cpp]
+    severity: WARNING
+    message: Posible desreferencia de un puntero nulo
+    metadata: {cwe: ["CWE-476: NULL Pointer Dereference"], confidence: LOW}
+    pattern-either:
+      - pattern: |
+          $P = NULL;
+          ...
+          $P->$F;
+      - pattern: |
+          $P = NULL;
+          ...
+          *$P;
+      - patterns:
+          - pattern: |
+              $P = malloc(...);
+              ...
+              $P[$I] = $V;
+          - pattern-not: |
+              $P = malloc(...);
+              ...
+              if (<... $P ...>) $S;
+              ...

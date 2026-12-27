@@ -1,0 +1,60 @@
+name: Instalación
+description: No instaló, no arranca o el agente no lo encuentra.
+title: "Instalación: "
+labels: ["instalacion"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Si alguien no puede instalarlo, nada de lo demás importa. Gracias por avisar.
+
+        Revisá que lo que pegues no tenga claves ni rutas que no quieras mostrar.
+  - type: dropdown
+    id: sistema
+    attributes:
+      label: Sistema
+      options:
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Linux
+        - Windows
+        - Windows con WSL
+    validations:
+      required: true
+  - type: input
+    id: python
+    attributes:
+      label: Versión de Python
+      description: La salida de `python3 --version`.
+    validations:
+      required: true
+  - type: dropdown
+    id: cliente
+    attributes:
+      label: Dónde lo querías usar
+      multiple: true
+      options:
+        - Claude Code
+        - Cursor
+        - GitHub Action
+        - Otro
+    validations:
+      required: true
+  - type: textarea
+    id: paso
+    attributes:
+      label: Qué hiciste y qué pasó
+      description: El comando que corriste y en qué paso se frenó.
+    validations:
+      required: true
+  - type: textarea
+    id: salida
+    attributes:
+      label: Salida del instalador
+      description: Lo que imprimió `python3 scripts/instalar.py`, completo.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Versión de secreview
+      description: La salida de `git rev-parse --short HEAD` en la carpeta donde lo clonaste.

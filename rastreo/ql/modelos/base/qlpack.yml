@@ -1,0 +1,7 @@
+name: secreview/rastreo-modelos-base
+version: 0.1.0
+library: true
+extensionTargets:
+  secreview/rastreo-python: "*"
+dataExtensions:
+  - modelos/*.model.yml

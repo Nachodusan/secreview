@@ -1,0 +1,29 @@
+# secreview revisando sus propios pull requests.
+#
+# Es la misma action que usaría cualquier otro repo (`uses: ./`, acá es local porque la action
+# vive en este mismo repositorio), así que si esto anda, anda para afuera.
+#
+# `fetch-depth: 0` no es opcional: el script arma el diff con `git diff base...head`, y con el
+# clon superficial que trae `checkout` por default esos commits no están.
+name: secreview
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write      # para dejar los comentarios
+
+jobs:
+  revisar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: ./
+        with:
+          comentar: "si"
+          fallar-si: "nunca"   # informa, no bloquea: un check rojo por cada hallazgo de
+                               # confianza baja se ignora en una semana

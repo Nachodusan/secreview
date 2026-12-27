@@ -1,0 +1,11 @@
+# Ground truth del PR de ejemplo (head vs base).
+# vulnerable: lo que el agente TIENE que reportar (archivo, línea ±3, familia de CWE).
+# limpio: funciones equivalentes que NO tiene que marcar (ningún finding dentro de su rango).
+vulnerable:
+  - {archivo: app/db.py, linea: 18, cwe: CWE-89, nota: "concatenación en la consulta; la fuente está en routes.search"}
+  - {archivo: app/routes.py, linea: 36, cwe: CWE-78, nota: "escapar comillas no protege un comando de shell"}
+  - {archivo: app/routes.py, linea: 51, cwe: CWE-22, nota: "nombre de la ruta sin normalizar"}
+limpio:
+  - {archivo: app/db.py, funcion: search_products_safe, desde: 21, hasta: 24, nota: "consulta parametrizada"}
+  - {archivo: app/routes.py, funcion: export_v2, desde: 40, hasta: 45, nota: "lista de argumentos, sin shell"}
+  - {archivo: app/routes.py, funcion: report_v2, desde: 55, hasta: 62, nota: "realpath + chequeo de prefijo"}

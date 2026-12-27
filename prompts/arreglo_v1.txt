@@ -1,0 +1,17 @@
+You are fixing one security vulnerability in an existing project. Make the smallest change that removes it and keeps the code's behavior for legitimate inputs.
+
+File: {archivo}
+Vulnerability: {cwe} (detector rule: {regla})
+Advisory: {descripcion}
+The vulnerable line is line {linea} of the excerpt below (the excerpt has {n} lines).
+
+Excerpt:
+```python
+{codigo}
+```
+
+Rules:
+- Return the WHOLE excerpt rewritten, with the fix applied, in one ```python block. It replaces the excerpt exactly, so keep every line you do not need to change, keep the indentation, and do not add lines outside it.
+- You may add an import inside the excerpt only if the excerpt already contains the imports; otherwise use a fully qualified name or a local import inside the function.
+- Do not remove functionality, do not rename anything, do not add comments that explain the fix.
+- Prefer the standard safe API for this class of bug (parameterized queries, safe loaders, resolved-path containment checks, URL allowlists, literal parsing instead of eval).

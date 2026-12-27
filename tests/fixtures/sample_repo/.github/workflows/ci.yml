@@ -1,0 +1,10 @@
+name: ci
+on: [pull_request_target]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Echo title
+        run: echo "Checking ${{ github.event.pull_request.title }}"
+      - name: Branch
+        run: ./check.sh "${{ github.head_ref }}"

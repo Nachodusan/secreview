@@ -1,0 +1,30 @@
+# Dataset fijo para los tests de la fase 4, sobre tests/fixtures/pr_repo/head.
+# Cada finding trae `etiqueta`: tp (vulnerabilidad real) o fp (falso positivo conocido).
+# Hay duplicados entre analizadores a propósito: la deduplicación tiene que dejar 7 grupos.
+agent:
+  - {file: app/db.py, line: 18, cwe: CWE-89, severity: high, confidence: 1.0, etiqueta: tp,
+     reasoning: "Cadena: fuente app/routes.py:21 `request.args.get('q', '')` → app/routes.py:22 `term` → app/db.py:15 `term` → app/db.py:17 `query` → sumidero app/db.py:18 `conn.execute(query).fetchall()`. Sanitizadores: ninguno en el camino."}
+  - {file: app/routes.py, line: 36, cwe: CWE-78, severity: high, confidence: 1.0, etiqueta: tp,
+     reasoning: "Cadena: fuente app/routes.py:35 `request.form[\"name\"]` → sumidero app/routes.py:36 `os.system(\"tar czf /tmp/export.tgz '\" + name + \"'\")`. Sanitizadores: app/routes.py:35 `.replace(\"'\", \"\\\\'\")` (NO sirve para este sumidero)."}
+  - {file: app/routes.py, line: 51, cwe: CWE-22, severity: high, confidence: 1.0, etiqueta: tp,
+     reasoning: "Cadena: fuente app/routes.py:50 `def report(name):` → sumidero app/routes.py:51 `open(os.path.join(REPORTS_DIR, name))`. Sanitizadores: ninguno en el camino."}
+semgrep:
+  - {file: app/db.py, line: 18, cwe: CWE-89, severity: high, confidence: 0.3, etiqueta: tp, rule_id: py-sql-dynamic-query,
+     reasoning: "Semgrep py-sql-dynamic-query: Consulta SQL construida con un string dinámico."}
+  - {file: app/db.py, line: 18, cwe: CWE-89, severity: high, confidence: 0.3, etiqueta: tp, rule_id: py-sql-dynamic-query-method,
+     reasoning: "Semgrep py-sql-dynamic-query-method: Llamada de ejecución SQL con argumento no literal."}
+  - {file: app/routes.py, line: 36, cwe: CWE-78, severity: high, confidence: 0.3, etiqueta: tp, rule_id: py-shell-command,
+     reasoning: "Semgrep py-shell-command: Comando ejecutado a través de un shell con un argumento no literal."}
+  - {file: app/routes.py, line: 51, cwe: CWE-22, severity: medium, confidence: 0.3, etiqueta: tp, rule_id: py-path-from-request,
+     reasoning: "Semgrep py-path-from-request: Ruta de archivo que depende de datos del request."}
+  - {file: app/routes.py, line: 44, cwe: CWE-78, severity: high, confidence: 0.3, etiqueta: fp, rule_id: py-shell-command,
+     reasoning: "Semgrep py-shell-command: Comando ejecutado a través de un shell con un argumento no literal."}
+  - {file: app/routes.py, line: 58, cwe: CWE-22, severity: medium, confidence: 0.3, etiqueta: fp, rule_id: py-path-from-request,
+     reasoning: "Semgrep py-path-from-request: Ruta de archivo que depende de datos del request."}
+  - {file: app/routes.py, line: 61, cwe: CWE-22, severity: medium, confidence: 0.3, etiqueta: fp, rule_id: py-path-from-request,
+     reasoning: "Semgrep py-path-from-request: Ruta de archivo que depende de datos del request."}
+model_v1:
+  - {file: app/db.py, line: 24, cwe: CWE-89, severity: high, confidence: 0.9, etiqueta: fp,
+     reasoning: "The query uses user input in an SQL statement, which could lead to SQL injection."}
+  - {file: app/db.py, line: 3, cwe: CWE-798, severity: medium, confidence: 0.6, etiqueta: fp,
+     reasoning: "Hard-coded credential DB_PATH in the source code."}

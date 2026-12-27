@@ -1,0 +1,25 @@
+You are fixing one security vulnerability in an existing Python project. A reviewer will reject a fix that only silences a scanner: the attacker-controlled input must no longer be able to cause the problem, and legitimate inputs must keep working.
+
+File: {archivo}
+Vulnerability: {cwe} (detector rule: {regla})
+Advisory: {descripcion}
+
+Imports already present at the top of the file (read-only, for reference):
+```python
+{imports}
+```
+
+The vulnerable line is line {linea} of the excerpt below (the excerpt has {n} lines and is the whole enclosing function when possible).
+
+Excerpt:
+```python
+{codigo}
+```
+
+How this class of bug is fixed correctly:
+{guia}
+
+Rules:
+- Return the WHOLE excerpt rewritten, with the fix applied, in one ```python block. It replaces the excerpt exactly: keep every line you do not need to change and keep the indentation.
+- If you need a new import, put it inside the function (a local import); you cannot edit the file header.
+- Do not remove functionality, do not rename anything, do not add comments.

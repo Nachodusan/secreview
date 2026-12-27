@@ -1,0 +1,75 @@
+name: No lo vio
+description: secreview dejó pasar algo que sí era un problema de seguridad.
+title: "No lo vio: "
+labels: ["no-lo-vio"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias. Lo que no se detecta es lo más difícil de encontrar sin casos reales.
+
+        **Antes de seguir:** si el problema está en un proyecto que no es tuyo y todavía no está
+        arreglado, **no lo publiques acá**. Avisale primero a quien lo mantiene.
+
+        **Cuidá tu código:** pegá el fragmento más chico que muestre el caso y nunca claves,
+        tokens ni datos de clientes.
+  - type: input
+    id: clase
+    attributes:
+      label: Qué clase de problema era
+      description: El CWE si lo sabés, o con tus palabras.
+      placeholder: "CWE-22, lectura de archivos fuera de la carpeta permitida"
+    validations:
+      required: true
+  - type: dropdown
+    id: lenguaje
+    attributes:
+      label: Lenguaje
+      options:
+        - Python
+        - JavaScript
+        - TypeScript
+        - Java
+        - Otro
+    validations:
+      required: true
+  - type: textarea
+    id: camino
+    attributes:
+      label: Cómo llega el dato peligroso
+      description: De dónde entra (un parámetro, un archivo, una respuesta de red) y dónde termina haciendo daño.
+    validations:
+      required: true
+  - type: textarea
+    id: fragmento
+    attributes:
+      label: Fragmento mínimo (opcional)
+      render: text
+  - type: dropdown
+    id: respuesta
+    attributes:
+      label: Qué contestó secreview
+      options:
+        - Ningún hallazgo
+        - Hallazgos, pero de otra cosa
+        - Lo marcó y el modelo lo descartó
+        - No lo sé
+    validations:
+      required: true
+  - type: dropdown
+    id: como_supiste
+    attributes:
+      label: Cómo supiste que era un problema
+      options:
+        - Lo encontró otra herramienta
+        - Lo encontró una persona revisando
+        - Ya estaba reportado (CVE o advisory)
+        - Se explotó
+        - Otro
+  - type: input
+    id: version
+    attributes:
+      label: Versión de secreview
+      description: La salida de `git rev-parse --short HEAD` en la carpeta donde lo clonaste.
+    validations:
+      required: true

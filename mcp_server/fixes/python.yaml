@@ -1,0 +1,60 @@
+# Plantillas de arreglo para Python. Cada una reescribe UNA línea y nada más.
+#
+# Regla de admisión, y es estricta: solo entra acá lo que se puede reescribir mecánicamente,
+# sin agregar imports y sin tener que entender qué quiere hacer el código. Todo lo demás
+# (parametrizar una consulta SQL, elegir el sanitizador de una ruta) se queda en `guidance`,
+# porque un parche que aplica y deja la vulnerabilidad es peor que no dar parche.
+#
+# `cambia_comportamiento: true` marca las que hacen algo distinto a propósito. El contrato lo
+# pasa adelante para que nadie las aplique a ciegas.
+arreglos:
+  - id: yaml-load-a-safe-load
+    cwe: [CWE-502]
+    lenguajes: [python]
+    buscar: '\byaml\.load\s*\(\s*([^,()]*(?:\([^()]*\))?[^,()]*?)\s*\)'
+    reemplazar: 'yaml.safe_load(\1)'
+    porque: >-
+      yaml.load construye objetos arbitrarios de Python a partir del YAML, así que un archivo
+      preparado puede ejecutar código. yaml.safe_load lee los mismos datos y solo acepta tipos
+      básicos.
+    cambia_comportamiento: false
+
+  - id: yaml-load-con-loader-insegura
+    cwe: [CWE-502]
+    lenguajes: [python]
+    buscar: '\byaml\.load\s*\(\s*([^,()]+?)\s*,\s*Loader\s*=\s*(?:yaml\.)?(?:Full|Unsafe)?Loader\s*\)'
+    reemplazar: 'yaml.safe_load(\1)'
+    porque: >-
+      FullLoader y Loader siguen construyendo objetos de Python. safe_load es el único que no.
+    cambia_comportamiento: false
+
+  - id: torch-load-weights-only
+    cwe: [CWE-502]
+    lenguajes: [python]
+    buscar: '\btorch\.load\s*\(\s*([^()]*(?:\([^()]*\))?[^()]*?)\s*\)'
+    reemplazar: 'torch.load(\1, weights_only=True)'
+    no_si: '\bweights_only\b'
+    porque: >-
+      Un checkpoint de PyTorch es un pickle: cargarlo ejecuta lo que el archivo diga.
+      weights_only=True carga solo los tensores y rechaza todo lo demás.
+    cambia_comportamiento: false
+
+  - id: numpy-load-sin-pickle
+    cwe: [CWE-502]
+    lenguajes: [python]
+    buscar: '\b((?:numpy|np)\.load\s*\([^()]*?)allow_pickle\s*=\s*True'
+    reemplazar: '\1allow_pickle=False'
+    porque: >-
+      allow_pickle=True hace que un .npy pueda ejecutar código al cargarse. Con False se leen
+      arreglos igual; solo fallan los archivos que guardaron objetos de Python.
+    cambia_comportamiento: true
+
+  - id: trust-remote-code-apagado
+    cwe: [CWE-494, CWE-502]
+    lenguajes: [python]
+    buscar: '\btrust_remote_code\s*=\s*True\b'
+    reemplazar: 'trust_remote_code=False'
+    porque: >-
+      trust_remote_code=True ejecuta el código que viene con el modelo, escrito por quien lo
+      publicó. Con False solo se usan las arquitecturas que trae la librería.
+    cambia_comportamiento: true

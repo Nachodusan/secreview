@@ -1,0 +1,10 @@
+arreglos:
+  - id: target-blank-con-noopener
+    cwe: [CWE-1022]
+    lenguajes: [html]
+    buscar: '(<a\b(?![^>]*\brel=)[^>]*\btarget=["'']_blank["''][^>]*?)(\s*/?>)'
+    reemplazar: '\1 rel="noopener noreferrer"\2'
+    porque: >-
+      Sin rel="noopener" la página que se abre puede manipular la que la abrió a través de
+      window.opener, y noreferrer además no le pasa la URL de origen.
+    cambia_comportamiento: false
