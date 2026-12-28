@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,6 +25,14 @@ from triage.models import Origin
 RULES_DIR = Path(__file__).with_name("semgrep_rules")
 _LEVEL_SEVERITY = {"error": "high", "warning": "medium", "note": "low", "none": "low"}
 _CONFIDENCE = {"HIGH": 0.8, "MEDIUM": 0.5, "LOW": 0.3}
+
+
+# Con el motor rápido y una lista de archivos, Semgrep revisa una copia temporal de esos
+# archivos y no el repositorio (ver `run_semgrep`). Esta variable vuelve a la llamada de
+# siempre: es la salida de emergencia, y es lo que usa el medidor para comparar los dos modos
+# con el mismo código (`corpus_tools/latencia/medir.py`).
+ENV_EN_SITIO = "SECREVIEW_SEMGREP_EN_SITIO"
+_PRENDIDOS = {"1", "on", "true", "yes", "si", "sí"}
 
 
 class SemgrepError(RuntimeError):
@@ -113,6 +122,24 @@ def cortes_de_flujo(stderr: str) -> list[CorteDeFlujo]:
     return cortes
 
 
+def _se_pueden_copiar(target: Path, paths: list[str]) -> bool:
+    """¿Cada ruta de la lista es un archivo regular de adentro de `target`?
+
+    Es la condición para revisar una copia en vez del repositorio. Cualquier cosa rara —una
+    carpeta, una ruta absoluta o con `..`, un enlace simbólico, algo que resuelve afuera— deja
+    la llamada de siempre: ante la duda se hace lo que ya se hacía.
+    """
+    raiz = target.resolve()
+    for rel in paths:
+        ruta = Path(rel)
+        if ruta.is_absolute() or ".." in ruta.parts:
+            return False
+        aqui = target / ruta
+        if aqui.is_symlink() or not aqui.is_file() or not aqui.resolve().is_relative_to(raiz):
+            return False
+    return True
+
+
 def run_semgrep(target: Path, *, rules: Path = RULES_DIR, timeout: float = 600, paths: list[str] | None = None,
                 fast: bool = False, cortes: list[CorteDeFlujo] | None = None) -> dict:
     """Corre Semgrep sobre `target` (con cwd=target, así las rutas del SARIF quedan relativas).
@@ -142,6 +169,20 @@ def run_semgrep(target: Path, *, rules: Path = RULES_DIR, timeout: float = 600, 
     así que fijarlo no cambia ningún hallazgo: lo vuelve determinista y lo despega de lo que haya
     por encima del directorio que se revisa. Ver `docs/decisiones.md`, D-010.
 
+    **Y fijar la raíz no alcanza cuando la raíz es grande.** Para decidir qué revisar, el motor
+    rápido recorre todo lo que hay *debajo* de la raíz del proyecto, archivo por archivo, aunque
+    se le pase un solo archivo a mano: con `--debug` es un único hueco en «Computing the target
+    candidates», y una muestra del proceso lo encuentra en `lstat` y `readdir`. Sobre un
+    repositorio con más de un millón de archivos en carpetas ignoradas por git, un archivo
+    tardaba 24,5 s, pasaba el timeout y el tier caía al legacy. Ni `--novcs`, ni el modo git, ni
+    ignorar los `.semgrepignore` lo evitan: lo único que lo evita es que la raíz sea chica. Así
+    que con el motor rápido y una lista de archivos se revisa **una copia temporal de esos
+    archivos**, con sus mismas rutas relativas, y la raíz se fija ahí. Con archivos pasados a
+    mano Semgrep no aplica ningún filtro de ignorados, de modo que lo que decide el resultado es
+    el contenido y la ruta relativa, y la copia conserva las dos. Si la lista trae algo que no es
+    un archivo regular de adentro de `target`, o con `SECREVIEW_SEMGREP_EN_SITIO=1`, la llamada
+    es la de siempre. Criterio y medición: `results/latencia_arbol/`, D-192.
+
     `cortes`, si se pasa, recibe los cortes por tiempo del análisis de flujo que Semgrep avisó en
     esta corrida (ver `cortes_de_flujo`). Sólo se pueden leer con el motor rápido: por eso, con
     `fast=True`, ya no se le pasa `--quiet`, que los callaba. La salida estándar sigue siendo el
@@ -150,12 +191,31 @@ def run_semgrep(target: Path, *, rules: Path = RULES_DIR, timeout: float = 600, 
     exe = shutil.which("semgrep")
     if not exe:
         raise SemgrepError("no encuentro semgrep (brew install semgrep)")
-    cmd = [exe, "scan", *(["--experimental", f"--project-root={target.resolve()}"] if fast else []),
-           "--config", str(rules.resolve()), "--sarif", *([] if fast else ["--quiet"]), "--metrics=off",
-           "--disable-version-check", "--no-git-ignore", *(paths or ["."])]
     env = {**os.environ, "SEMGREP_SEND_METRICS": "off", "SEMGREP_ENABLE_VERSION_CHECK": "0"}
+
+    def correr(donde: Path) -> subprocess.CompletedProcess:
+        cmd = [exe, "scan", *(["--experimental", f"--project-root={donde.resolve()}"] if fast else []),
+               "--config", str(rules.resolve()), "--sarif", *([] if fast else ["--quiet"]), "--metrics=off",
+               "--disable-version-check", "--no-git-ignore", *(paths or ["."])]
+        return subprocess.run(cmd, cwd=donde, capture_output=True, text=True, timeout=timeout, env=env)
+
+    en_sitio = (os.environ.get(ENV_EN_SITIO) or "").strip().lower() in _PRENDIDOS
+    out = None
     try:
-        out = subprocess.run(cmd, cwd=target, capture_output=True, text=True, timeout=timeout, env=env)
+        if fast and paths and not en_sitio and _se_pueden_copiar(target, paths):
+            try:
+                with tempfile.TemporaryDirectory(prefix="secreview-semgrep-") as tmp:
+                    copia = Path(tmp).resolve()
+                    for rel in paths:
+                        (copia / rel).parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(target / rel, copia / rel)
+                    out = correr(copia)
+            except OSError:
+                # No se pudo armar la copia (sin espacio, sin permiso de lectura): no es motivo
+                # para no revisar. Si falló al limpiar, `out` ya tiene el resultado y vale.
+                pass
+        if out is None:
+            out = correr(target)
     except subprocess.TimeoutExpired as exc:
         raise SemgrepError(f"semgrep superó {timeout:.0f}s") from exc
     if out.returncode not in (0, 1) or not out.stdout.strip():

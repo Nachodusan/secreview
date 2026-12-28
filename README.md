@@ -544,6 +544,20 @@ quedó 4,5 veces más rápido **sin cambiar un solo hallazgo**, verificado campo
 reglas con y sin anclas y entre los dos motores. El ancla además tapaba algo peor: cuatro reglas
 que el motor descartaba una por una declarando éxito. Está medido y explicado en D-022.
 
+**Y desde el 2026-12-28 no depende de cuántos archivos tenga el proyecto.** Antes sí, y no se
+veía: los 106 casos de la tabla son carpetas chicas. Para decidir qué revisar, el motor rápido de
+Semgrep recorre todo lo que hay bajo la raíz del proyecto aunque se le pase un solo archivo, así
+que la respuesta rápida crecía con lo que hubiera *al lado* del cambio: 0,45 s con 50 mil
+archivos, **12,5 s con 500 mil** y **44 s sobre el repositorio de trabajo de este proyecto**,
+que tiene 1,17 millones en carpetas ignoradas por git. Ahora Semgrep revisa una copia temporal de los archivos
+del cambio: **0,26 s con 2 archivos al lado y 0,44 s con un millón** (mediana de 5 corridas del
+tier de reglas), y **178 de 178 casos de desarrollo dan los mismos hallazgos, campo por campo**
+(0 distintos, IC 0–2,1 %). Lo que sigue pagando el recorrido: un cambio que incluye un enlace
+simbólico, y las corridas que revisan el árbol entero a propósito. Está medido en una sola
+máquina, con el disco en caliente y sólo para el tier de reglas. Todo en
+`results/latencia_arbol/medicion.md` y
+D-192.
+
 ---
 
 ## Qué detecta y qué no
