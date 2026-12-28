@@ -189,18 +189,20 @@ jobs:
   revisar:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0        # el diff se arma con git diff base...head
       - uses: Nachodusan/secreview@main
 ```
 
-**Está probado en pull requests de verdad, no en seco, y en los dos caminos:**
+**Está probado en pull requests de verdad, no en seco.** Las corridas son del repositorio de
+trabajo del proyecto, que es privado y de donde sale esta action:
 
-| Camino | Dónde | Qué dio |
+| Camino | Dónde y cuándo | Qué dio |
 |---|---|---|
-| La action en el mismo repo (`uses: ./`) | secreview-lab#1 | marcó los 2 agujeros en las líneas 18 y 26, las correctas. Al volver a correr: *0 nuevos, 2 ya estaban*, resumen editado en su lugar |
-| Desde **otro** repositorio (`uses: Nachodusan/secreview@…`) | secreview-prueba-action#1 | marcó las 2 funciones nuevas en las líneas 29 y 37, y **no marcó** la función bien escrita del mismo archivo, que contiene con `resolve()` + `is_relative_to` |
+| La action en el mismo repo (`uses: ./`) | secreview-lab#1, 2026-11-23 | marcó los 2 agujeros en las líneas 18 y 26, las correctas. Al volver a correr: *0 nuevos, 2 ya estaban*, resumen editado en su lugar |
+| Lo mismo, **después de D-193** | secreview-lab#13, 2026-12-28 | marcó los mismos 2 agujeros, en las líneas 18 y 26, en 35 s. Al volver a correr: *0 nuevos, 2 ya estaban*, resumen editado en su lugar |
+| Desde **otro** repositorio (`uses: Nachodusan/secreview@…`) | secreview-prueba-action#1, 2026-11-27 | marcó las 2 funciones nuevas en las líneas 29 y 37, y **no marcó** la función bien escrita del mismo archivo, que contiene con `resolve()` + `is_relative_to` |
 
 Ese segundo repo existe sólo para probar eso, con cinco líneas de workflow y nada propio. Y la
 prueba valió la pena antes de encontrar un solo hallazgo: **la primera corrida ni llegó a
@@ -208,7 +210,11 @@ ejecutarse**, porque este repo tenía tres enlaces simbólicos versionados que a
 absoluta de una máquina, y una action compuesta se distribuye bajando el repositorio entero. En una
 sola máquina eso no molesta nunca.
 
-Cuatro decisiones que vale conocer antes de ponerla:
+**Lo que todavía no corrió:** llamarla desde otro repositorio por el nombre
+`Nachodusan/secreview` después del 2026-12-27, que es cuando ese nombre pasó del repositorio de
+trabajo a la copia pública. El archivo es el mismo; esa combinación es la que falta probar.
+
+Cinco decisiones que vale conocer antes de ponerla:
 
 * **En CI corre sólo el tier de reglas.** En un runner no hay modelo local, y mandar el diff a un
   proveedor remoto rompería la promesa del proyecto justo donde nadie está mirando. El comentario
@@ -226,6 +232,11 @@ Cuatro decisiones que vale conocer antes de ponerla:
   mismo repositorio, falta `pull-requests: write`, y eso sigue fallando para que se vea. **Está
   probado con una API falsa, todavía no con un fork de verdad**
   (D-190).
+* **Lo que le pases en `base`, `head` o cualquier otra entrada es un dato y nada más.** La
+  action no pega sus entradas dentro del script: le llegan como variables de entorno. Importa
+  si en vez del default le pasás una ref, porque el nombre de la rama de un pull request lo
+  elige quien lo abre y puede traer comillas, `;` o `$(…)`. Hay un test que ejecuta el script
+  con valores así y comprueba que no corre ninguno (D-193).
 
 Un detalle que no se ve y decide si la cosa funciona: **comentar una línea que no está en el diff
 hace que la API rechace la review entera**, no ese comentario. Así que las líneas comentables se
@@ -234,9 +245,9 @@ así que pasa— van al resumen en vez de perderse.
 
 > **Si el repo de la action es privado**, otro repositorio no puede usarla hasta que se habilite
 > el acceso: `Settings → Actions → General → Access` en *accessible from repositories owned by the
-> user*. En este repo ya está habilitado, y es lo que hace que el segundo camino de la tabla
-> funcione. Sin eso, la forma que anda es `uses: ./`, con la action y el workflow en el mismo
-> repositorio.
+> user*. Así corrió la prueba desde otro repositorio: el de la action era privado y tenía ese
+> acceso habilitado. Sin eso, la forma que anda es `uses: ./`, con la action y el workflow en el
+> mismo repositorio. Con la action en un repositorio público no hace falta nada.
 
 <details>
 <summary>La versión a mano, si se prefiere</summary>
@@ -432,7 +443,16 @@ Las 34 decisiones de diseño, con su porqué y qué las falsaría, están en
 ## Métricas
 
 Todo medido **llamando la tool por MCP de verdad**, con el servidor levantado como subproceso y
-hablado por stdin/stdout, igual que hace Claude Code. Reproducible con `python -m mcp_server bench`.
+hablado por stdin/stdout, igual que hace Claude Code. Se reproduce con
+`python -m mcp_server bench`, **que necesita el corpus de evaluación**: está en el repositorio
+de trabajo del proyecto y no en la copia pública.
+
+**Cómo leer las tablas de esta sección.** Al lado de cada porcentaje va, entre paréntesis, el
+conteo del que sale, y entre corchetes su intervalo de Wilson al 95 %. Recall, ruido y pares
+completos cuentan **casos**. La precisión cuenta **hallazgos**, y los hallazgos de un mismo
+caso no son independientes entre sí: su intervalo sale más angosto de lo que debería, y hay
+que leerlo como un piso de la incertidumbre. El F1 no lleva intervalo porque no es una
+proporción: sale de las dos columnas que sí lo llevan.
 
 ### Sobre 53 pares de vulnerabilidades reales
 
@@ -443,15 +463,15 @@ Python y 4 de TypeScript**: los números de abajo los mezclan, y el corte por le
 
 | Motor del 13/11 | Precisión | Recall | Ruido en las corregidas | Pares completos | F1 |
 |---|---|---|---|---|---|
-| Solo reglas, sin modelo | 11,4 % | **79,2 %** | 83,0 % | 2/53 | 0,199 |
-| **+ triaje, confirmados** | **16,0 %** | 64,2 % | **67,9 %** | **7/53** | **0,257** |
+| Solo reglas, sin modelo | 11,4 % (42/369) [8,5–15,0] | **79,2 %** (42/53) [67–88] | 83,0 % (44/53) [71–91] | 2/53 [1–13 %] | 0,199 |
+| **+ triaje, confirmados** | **16,0 %** (34/212) [11,7–21,6] | 64,2 % (34/53) [51–76] | **67,9 %** (36/53) [55–79] | **7/53** [7–25 %] | **0,257** |
 
 **El motor de hoy, con las reglas de ruta:**
 
 | Motor del 15/11 | Precisión | Recall | Ruido en las corregidas | Pares completos | F1 |
 |---|---|---|---|---|---|
-| Solo reglas, sin modelo | 9,6 % | **83,0 %** | 83,0 % | 2/53 | 0,173 |
-| **+ triaje, confirmados** | **12,2 %** | 66,0 % | 71,7 % | **5/53** | 0,206 |
+| Solo reglas, sin modelo | 9,6 % (44/456) [7,3–12,7] | **83,0 %** (44/53) [71–91] | 83,0 % (44/53) [71–91] | 2/53 [1–13 %] | 0,173 |
+| **+ triaje, confirmados** | **12,2 %** (35/286) [8,9–16,5] | 66,0 % (35/53) [53–77] | 71,7 % (38/53) [58–82] | **5/53** [4–20 %] | 0,206 |
 
 > **Las reglas que arreglaron path traversal cuestan acá, y va dicho:** una detección más
 > (64,2 % → 66,0 %) a cambio de 3,8 puntos de precisión y **dos pares completos** (7/53 →
@@ -470,10 +490,10 @@ comparación es pareja):
 
 | Sobre 18 pares | Precisión | Recall | Ruido en las corregidas | Pares completos | F1 |
 |---|---|---|---|---|---|
-| Solo reglas | 13,5 % | **77,8 %** | 83,3 % | 1/18 | 0,230 |
-| + triaje, confirmados | **18,5 %** | 55,6 % | 55,6 % | **3/18** | **0,278** |
-| Agente, todo | 8,0 % | 38,9 % | 72,2 % | 2/18 | 0,132 |
-| Agente, verificado (confianza > 0,5) | 10,6 % | 27,8 % | **50,0 %** | **3/18** | 0,154 |
+| Solo reglas | 13,5 % (14/104) [8,2–21,3] | **77,8 %** (14/18) [55–91] | 83,3 % (15/18) [61–94] | 1/18 [1–26 %] | 0,230 |
+| + triaje, confirmados | **18,5 %** (10/54) [10,4–30,8] | 55,6 % (10/18) [34–75] | 55,6 % (10/18) [34–75] | **3/18** [6–39 %] | **0,278** |
+| Agente, todo | 8,0 % (7/88) [3,9–15,5] | 38,9 % (7/18) [20–61] | 72,2 % (13/18) [49–88] | 2/18 [3–33 %] | 0,132 |
+| Agente, verificado (confianza > 0,5) | 10,6 % (5/47) [4,6–22,6] | 27,8 % (5/18) [12–51] | **50,0 %** (9/18) [29–71] | **3/18** [6–39 %] | 0,154 |
 
 **El tier caro perdió, y va dicho igual que lo de arriba.** 1683 segundos de máquina por
 hallazgo verdadero contra 7 de las reglas, y menos hallazgos. Con 18 pares nada de eso es
@@ -494,10 +514,10 @@ contra el mismo motor y el mismo día. El criterio se escribió antes de correr.
 
 | Misma corrida | Python (49 pares) | TS/JS (15 pares) | ¿Distinto? |
 |---|---|---|---|
-| Reglas, recall | **83,7 %** [71–92] | **46,7 %** [25–70] | sí, Fisher p = 0,007 |
-| Triaje confirmado, recall | 67,3 % [53–79] | 33,3 % [15–58] | sí, p = 0,034 |
-| Triaje confirmado, precisión | 12,8 % | 7,4 % | |
-| Pares completos (confirmado) | 5 de 49 | **0 de 15** | |
+| Reglas, recall | **83,7 %** (41/49) [71–91] | **46,7 %** (7/15) [25–70] | sí, Fisher p = 0,007 |
+| Triaje confirmado, recall | 67,3 % (33/49) [53–79] | 33,3 % (5/15) [15–58] | sí, p = 0,034 |
+| Triaje confirmado, precisión | 12,8 % (33/257) [9,3–17,5] | 7,4 % (5/68) [3,2–16,1] | |
+| Pares completos (confirmado) | 5 de 49 [4–22 %] | **0 de 15** [0–20 %] | |
 
 **El hueco tiene nombre.** En path traversal y SSRF TypeScript anda igual que Python (7 de 8); en
 **inyección de comandos da 0 de 4**, contra 19 de 20 en Python, y los cuatro son servidores MCP:
@@ -511,9 +531,9 @@ Python también cae sobre casos que no vio. Todo en
 
 | | Precisión | Recall | Ruido en las corregidas | Pares |
 |---|---|---|---|---|
-| Solo las reglas clásicas | 80,0 % | 30,8 % | 7,7 % | 3/13 |
-| Las dos familias de reglas | 59,1 % | **100 %** | 30,8 % | 9/13 |
-| **+ triaje** | **65,0 %** | **100 %** | **23,1 %** | **10/13** |
+| Solo las reglas clásicas | 80,0 % (4/5) [38–96] | 30,8 % (4/13) [13–58] | 7,7 % (1/13) [1–33] | 3/13 [8–50 %] |
+| Las dos familias de reglas | 59,1 % (13/22) [39–77] | **100 %** (13/13) [77–100] | 30,8 % (4/13) [13–58] | 9/13 [42–87 %] |
+| **+ triaje** | **65,0 %** (13/20) [43–82] | **100 %** (13/13) [77–100] | **23,1 %** (3/13) [8–50] | **10/13** [50–92 %] |
 
 Acá el triaje sube la precisión y baja el ruido **sin perder un solo hallazgo real**. Son 13
 pares escritos a mano junto con las reglas y los intervalos son anchos: la precisión de 65 %
@@ -523,11 +543,12 @@ tiene un IC de 43–82 % y ninguna diferencia de esta tabla es significativa con
 
 | | Hallazgos | Con parche | Aplican | **Sacan el hallazgo** |
 |---|---|---|---|---|
-| Corpus propio | 22 | 2 (9 %) | 2 | **2** |
-| 53 pares reales | 369 | 13 (4 %) | 13 | **13** |
+| Corpus propio | 22 | 9 % (2/22) [3–28] | 2 | **2** |
+| 53 pares reales | 369 | 4 % (13/369) [2–6] | 13 | **13** |
 
 Cobertura baja a propósito: un 4 % en el que se puede confiar ciegamente sirve más que un 40 %
-que hay que revisar uno por uno. De lo que emite, **15 de 15 aplican y sacan el hallazgo**.
+que hay que revisar uno por uno. De lo que emite, **15 de 15 aplican y sacan el hallazgo**
+(IC 80–100 %: con quince parches no se puede afirmar más que eso).
 
 ### Latencia
 

@@ -328,3 +328,49 @@ def test_en_un_fork_sin_hallazgos_igual_queda_dicho(monkeypatch, tmp_path):
     texto = resumen_md.read_text(encoding="utf-8")
     assert salida == 0
     assert "sin hallazgos" in texto and "fork" in texto and "la ausencia tampoco" in texto
+
+
+# --- la base y la rama son datos, no opciones de git ------------------------------------------
+#
+# `git diff` recibe `base...head` en un solo argumento. Si la base empieza con `-`, git la lee
+# como una opción, y `--output=…` escribe un archivo. La action pasa cada valor en su propio
+# argumento y ahí lo frena el parser; esto es para quien llame al script de otra forma (D-193).
+
+@pytest.mark.parametrize("base", ["--output=escrito.txt", "-O", "--no-index"])
+def test_una_base_que_empieza_con_guion_no_llega_a_git(monkeypatch, tmp_path, base):
+    llamadas = []
+    monkeypatch.setattr(pr.subprocess, "run", lambda *a, **k: llamadas.append(a))
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(ValueError, match="--base"):
+        pr.diff_del_pr(tmp_path, base, "HEAD")
+    assert not llamadas, "se llamó a git con una base que es una opción"
+    assert not (tmp_path / "escrito.txt").exists()
+
+
+def test_una_base_pegada_con_igual_tampoco_pasa_por_main(monkeypatch, tmp_path):
+    """`--base=--output=x` sí atraviesa el parser, que sólo frena el valor suelto."""
+    llamadas = []
+    monkeypatch.setattr(pr.subprocess, "run", lambda *a, **k: llamadas.append(a))
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(ValueError, match="--base"):
+        pr.main(["--repo", str(tmp_path), "--base=--output=escrito.txt"])
+    assert not llamadas and not (tmp_path / "escrito.txt").exists()
+
+
+def test_el_parser_rechaza_un_valor_suelto_que_empieza_con_guion(capsys):
+    """La forma en que la action pasa los valores: `--base "$X"`, en dos argumentos."""
+    with pytest.raises(SystemExit) as salida:
+        pr.main(["--base", "--output=escrito.txt"])
+    assert salida.value.code == 2
+    assert "--base" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("base, head", [("", "HEAD"), ("abc123", "")])
+def test_una_ref_vacia_no_se_convierte_en_un_diff_vacio(monkeypatch, tmp_path, base, head):
+    """Sin esto, una base vacía era `git diff ...HEAD`, que no da nada: «nada que revisar» y
+    salida 0, que en un check se lee como que el cambio está limpio."""
+    llamadas = []
+    monkeypatch.setattr(pr.subprocess, "run", lambda *a, **k: llamadas.append(a))
+    with pytest.raises(ValueError):
+        pr.diff_del_pr(tmp_path, base, head)
+    assert not llamadas

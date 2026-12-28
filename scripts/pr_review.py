@@ -73,7 +73,16 @@ def _api(metodo: str, ruta: str, cuerpo: dict | None = None) -> dict | list:
 
 
 def diff_del_pr(repo: Path, base: str, head: str) -> str:
-    """El diff del PR, con `git` y no con la API: el checkout ya está en el runner."""
+    """El diff del PR, con `git` y no con la API: el checkout ya está en el runner.
+
+    Una base que empieza con `-` se rechaza antes de llamar a git, que la leería como una opción
+    (`--output=…` escribe un archivo). Git no deja que una ref empiece así, de modo que no se
+    pierde ninguna ref de verdad. La rama del PR va detrás de los tres puntos, en el mismo
+    argumento, y ahí no puede ser una opción; se mira igual, para que el error sea el mismo.
+    """
+    for nombre, ref in (("base", base), ("head", head)):
+        if not ref or ref.startswith("-"):
+            raise ValueError(f"--{nombre} tiene que ser una ref o un sha, y llegó {ref!r}")
     out = subprocess.run(["git", "diff", f"{base}...{head}"], cwd=repo,
                          capture_output=True, text=True)
     if out.returncode != 0:
