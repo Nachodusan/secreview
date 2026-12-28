@@ -213,3 +213,118 @@ def test_revisar_encuentra_el_agujero_en_un_repo_de_verdad(tmp_path):
     # Y lo que de verdad importa para el PR: la línea del hallazgo cae en el diff.
     comentables = pr.lineas_comentables(diff)
     assert any(h["linea"] in comentables["app/v.py"] for h in res["hallazgos"])
+
+
+# --- cuando no se puede comentar: un pull request que viene de un fork ------------------------
+#
+# A un `pull_request` que viene de un fork GitHub le da a los workflows un token de sólo
+# lectura. La primera versión se caía ahí con un traceback: una cruz roja en cada aporte de
+# afuera, que es justo a quien se quiere invitar. Se vio leyendo el código antes de abrir el
+# repositorio, no en una corrida: las dos pruebas en pull requests de verdad habían sido desde
+# ramas del mismo repositorio, donde el token sí escribe (D-190).
+
+class ApiSoloLectura(ApiFalsa):
+    """Deja leer y rechaza cualquier escritura, como el token que recibe un fork."""
+
+    def __call__(self, metodo, ruta, cuerpo=None):
+        if metodo != "GET":
+            self.llamadas.append((metodo, ruta, cuerpo))
+            raise pr.SinPermisoDeEscritura(
+                f"gh api {metodo} {ruta}: gh: Resource not accessible by integration (HTTP 403)")
+        return super().__call__(metodo, ruta, cuerpo)
+
+
+def _evento(tmp_path, cabeza, base="duenio/repo") -> Path:
+    """El evento `pull_request` que deja el runner, con lo único que se lee de él."""
+    ruta = tmp_path / "evento.json"
+    ruta.write_text(json.dumps({"pull_request": {
+        "head": {"repo": None if cabeza is None else {"full_name": cabeza}},
+        "base": {"repo": {"full_name": base}}}}), encoding="utf-8")
+    return ruta
+
+
+def _correr_main(monkeypatch, tmp_path, *, cabeza, res=RES, extra=()):
+    """`main` entero, como corre en un runner, con el motor y la API reemplazados.
+
+    `cabeza` es el repositorio del que viene el pull request; "sin-evento" es una corrida a
+    mano, y None es el evento de un fork que ya se borró.
+    """
+    resumen_de_la_corrida = tmp_path / "resumen.md"
+    informe = tmp_path / "informe.json"
+    monkeypatch.setattr(pr, "_api", ApiSoloLectura())
+    monkeypatch.setattr(pr, "diff_del_pr", lambda repo, base, head: DIFF)
+    monkeypatch.setattr(pr, "revisar", lambda repo, diff: json.loads(json.dumps(res)))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(resumen_de_la_corrida))
+    if cabeza == "sin-evento":
+        monkeypatch.delenv("GITHUB_EVENT_PATH", raising=False)
+    else:
+        monkeypatch.setenv("GITHUB_EVENT_PATH", str(_evento(tmp_path, cabeza)))
+    salida = pr.main(["--repo", str(tmp_path), "--base", "a", "--head", "b", "--pr", "7",
+                      "--repo-slug", "duenio/repo", "--publicar", "--salida", str(informe),
+                      *extra])
+    return salida, resumen_de_la_corrida, informe
+
+
+def test_el_error_de_permisos_tiene_nombre_propio(monkeypatch):
+    """`_api` separa «el token no puede» de cualquier otro fallo. Sólo el primero se perdona, y
+    sólo en un fork: un 422 por una línea mal calculada tiene que seguir explotando."""
+    class Salida:
+        def __init__(self, stderr, stdout=""):
+            self.returncode, self.stderr, self.stdout = 1, stderr, stdout
+
+    respuestas = iter([
+        Salida("gh: Resource not accessible by integration (HTTP 403)",
+               '{"message":"Resource not accessible by integration","status":"403"}'),
+        Salida("gh: Validation Failed (HTTP 422)"),
+    ])
+    monkeypatch.setattr(pr.subprocess, "run", lambda *a, **k: next(respuestas))
+    with pytest.raises(pr.SinPermisoDeEscritura):
+        pr._api("POST", "/repos/duenio/repo/issues/7/comments", {"body": "x"})
+    with pytest.raises(RuntimeError) as otro:
+        pr._api("POST", "/repos/duenio/repo/pulls/7/reviews", {"body": "x"})
+    assert not isinstance(otro.value, pr.SinPermisoDeEscritura)
+
+
+def test_un_pull_request_de_un_fork_no_hace_fallar_el_check(monkeypatch, tmp_path, capsys):
+    """El caso que motivó esto: no se puede comentar, y eso no es una cruz roja."""
+    salida, resumen_md, informe = _correr_main(monkeypatch, tmp_path, cabeza="otra/repo")
+    assert salida == 0
+    # Los hallazgos no se pierden: van al resumen de la corrida y al log, con el motivo.
+    texto = resumen_md.read_text(encoding="utf-8")
+    assert "app/vulnerable.py:4" in texto and "py-path-join-sin-contencion" in texto
+    assert "fork" in texto and "sólo lectura" in texto
+    assert "no están confirmados" in texto, "sigue siendo una revisión sólo con reglas"
+    log = capsys.readouterr().out
+    assert "::warning" in log and "app/vulnerable.py:4" in log
+    # Y el informe lo deja escrito para quien lo lea después.
+    pub = json.loads(informe.read_text(encoding="utf-8"))["publicacion"]
+    assert pub["publicado"] is False and pub["en_el_resumen"] == 1
+    assert "Resource not accessible" in pub["motivo"]
+
+
+@pytest.mark.parametrize("cabeza", ["duenio/repo", "sin-evento", None])
+def test_sin_permiso_y_sin_fork_sigue_siendo_un_fallo(monkeypatch, tmp_path, cabeza):
+    """Del mismo repositorio, a mano, o con un evento que no dice de dónde viene: ahí falta
+    `pull-requests: write` o algo anda mal, y taparlo con un check verde sería mentir. Se
+    perdona un solo caso, y ante la duda no se perdona."""
+    with pytest.raises(pr.SinPermisoDeEscritura):
+        _correr_main(monkeypatch, tmp_path, cabeza=cabeza)
+
+
+def test_en_un_fork_fallar_si_alto_sigue_valiendo(monkeypatch, tmp_path):
+    """No poder comentar no apaga lo que pidió el dueño del repositorio: con `--fallar-si alto`
+    un hallazgo grave sigue poniendo el check en rojo."""
+    grave = {**RES, "hallazgos": [{**HALLAZGO, "severidad": "high"}]}
+    salida, _, _ = _correr_main(monkeypatch, tmp_path, cabeza="otra/repo", res=grave,
+                                extra=("--fallar-si", "alto"))
+    assert salida == 1
+
+
+def test_en_un_fork_sin_hallazgos_igual_queda_dicho(monkeypatch, tmp_path):
+    """Sin hallazgos tampoco se pudo dejar el resumen, y eso también se avisa: un resumen vacío
+    en la corrida se leería como que la revisión no corrió."""
+    limpio = {"state": "ok", "notas": [], "hallazgos": []}
+    salida, resumen_md, _ = _correr_main(monkeypatch, tmp_path, cabeza="otra/repo", res=limpio)
+    texto = resumen_md.read_text(encoding="utf-8")
+    assert salida == 0
+    assert "sin hallazgos" in texto and "fork" in texto and "la ausencia tampoco" in texto

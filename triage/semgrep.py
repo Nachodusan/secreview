@@ -294,10 +294,11 @@ def sarif_to_origins(sarif: dict | str | Path, *, analyzer: str = "semgrep", str
                 file = file[len(strip_prefix):].lstrip("/")
             while file.startswith("./"):
                 file = file[2:]
-            # El motor legacy prefija el id de la regla con la ruta del filesystem
-            # (Users.dusan.iaseguridad.triage.semgrep_rules.py-shell-command) y el motor rápido
-            # da el nombre pelado. Se normaliza acá, en el único lugar donde entran los dos:
-            # así el id no depende del motor ni lleva el home de quien corrió el análisis.
+            # El motor legacy prefija el id de la regla con la ruta de la carpeta de reglas,
+            # con puntos en vez de barras (`….triage.semgrep_rules.py-shell-command`, y
+            # delante el home de la máquina), y el motor rápido da el nombre pelado. Se
+            # normaliza acá, en el único lugar donde entran los dos: así el id no depende
+            # del motor ni lleva el home de quien corrió el análisis.
             rule_short = res.rule_id.split(".")[-1]
             cwe = _cwe_from_rule(res.rule, rule_short) or "CWE-UNKNOWN"
             level = res.level or ((res.rule.get("defaultConfiguration") or {}).get("level")) or "warning"

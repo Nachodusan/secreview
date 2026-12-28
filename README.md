@@ -208,7 +208,7 @@ ejecutarse**, porque este repo tenía tres enlaces simbólicos versionados que a
 absoluta de una máquina, y una action compuesta se distribuye bajando el repositorio entero. En una
 sola máquina eso no molesta nunca.
 
-Tres decisiones que vale conocer antes de ponerla:
+Cuatro decisiones que vale conocer antes de ponerla:
 
 * **En CI corre sólo el tier de reglas.** En un runner no hay modelo local, y mandar el diff a un
   proveedor remoto rompería la promesa del proyecto justo donde nadie está mirando. El comentario
@@ -219,6 +219,13 @@ Tres decisiones que vale conocer antes de ponerla:
   pide lo contrario.
 * **Idempotente.** El resumen es un comentario que se edita en su lugar y los de línea no se
   repiten: un PR se vuelve a correr en cada push, y sin eso cinco pushes son cinco copias.
+* **En un pull request que viene de un fork no puede comentar, y no falla por eso.** A esos
+  GitHub les da a los workflows un token de sólo lectura, diga lo que diga `permissions:`. Los
+  hallazgos van al log y al resumen de la corrida, con un aviso, y el check queda como lo deje
+  `fallar-si`. Se perdona **sólo ese caso**: si el que no puede escribir es un pull request del
+  mismo repositorio, falta `pull-requests: write`, y eso sigue fallando para que se vea. **Está
+  probado con una API falsa, todavía no con un fork de verdad**
+  (D-190).
 
 Un detalle que no se ve y decide si la cosa funciona: **comentar una línea que no está en el diff
 hace que la API rechace la review entera**, no ese comentario. Así que las líneas comentables se

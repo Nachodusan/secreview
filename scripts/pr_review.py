@@ -6,7 +6,7 @@ Lo usa la GitHub Action de este repo (`action.yml`), y se puede correr a mano:
     python3 scripts/pr_review.py --repo . --base origin/main --head HEAD --salida hallazgos.json
     python3 scripts/pr_review.py --repo . --base origin/main --head HEAD --pr 7 --publicar
 
-**Tres decisiones que vale leer antes del código.**
+**Cuatro decisiones que vale leer antes del código.**
 
 1. **En CI corre sólo el tier de reglas.** En un runner de GitHub no hay modelo local, y la
    promesa del proyecto es que el código no sale de la máquina: mandar el diff a un proveedor
@@ -21,6 +21,13 @@ Lo usa la GitHub Action de este repo (`action.yml`), y se puede correr a mano:
 3. **No falla el check por default.** Un CI que se pone rojo con cada hallazgo de confianza baja
    se ignora en una semana, y un hallazgo ignorado es peor que ninguno. Con `--fallar-si alto`
    se puede pedir lo contrario.
+
+4. **En un pull request que viene de un fork no puede comentar, y no falla por eso.** A esos
+   GitHub les da a los workflows un token de sólo lectura, diga lo que diga `permissions:`. No
+   es un error de quien mandó el aporte ni algo que pueda arreglar, así que los hallazgos van
+   al log y al resumen de la corrida, con un aviso. **Sólo en ese caso:** si el que no puede
+   escribir es un pull request del mismo repositorio, falta `pull-requests: write`, y eso
+   sigue fallando para que alguien lo vea (D-190).
 """
 
 from __future__ import annotations
@@ -36,6 +43,14 @@ from pathlib import Path
 MARCA = "<!-- secreview:resumen -->"
 _CABECERA = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 
+# Lo que contesta la API cuando el token no tiene el permiso que hace falta: «Resource not
+# accessible by integration» con el token del runner, «…by personal access token» con uno fino.
+_SIN_PERMISO = re.compile(r"Resource not accessible by", re.IGNORECASE)
+
+
+class SinPermisoDeEscritura(RuntimeError):
+    """GitHub rechazó la llamada porque el token con el que corre esto no puede hacerla."""
+
 
 def _api(metodo: str, ruta: str, cuerpo: dict | None = None) -> dict | list:
     """Llamada a la API de GitHub con `gh`, que ya trae el token del runner.
@@ -49,7 +64,11 @@ def _api(metodo: str, ruta: str, cuerpo: dict | None = None) -> dict | list:
     out = subprocess.run(cmd, input=json.dumps(cuerpo) if cuerpo else None,
                          capture_output=True, text=True)
     if out.returncode != 0:
-        raise RuntimeError(f"gh api {metodo} {ruta}: {out.stderr.strip()[-400:]}")
+        detalle = f"gh api {metodo} {ruta}: {out.stderr.strip()[-400:]}"
+        # `gh` deja el mensaje de la API en stderr y el cuerpo de la respuesta en stdout.
+        if _SIN_PERMISO.search(out.stderr or "") or _SIN_PERMISO.search(out.stdout or ""):
+            raise SinPermisoDeEscritura(detalle)
+        raise RuntimeError(detalle)
     return json.loads(out.stdout) if out.stdout.strip() else {}
 
 
@@ -128,7 +147,9 @@ def cuerpo_del_comentario(h: dict) -> str:
     return "\n".join(partes)
 
 
-def resumen(res: dict, dentro: int, fuera: list[dict]) -> str:
+def resumen(res: dict, dentro: int, fuera: list[dict], *, sin_comentar: bool = False) -> str:
+    """El comentario de resumen. Con `sin_comentar`, el mismo texto para cuando no se pudo dejar
+    nada en el pull request: ahí `fuera` son todos los hallazgos, porque ninguno fue a su línea."""
     n = len(res["hallazgos"])
     cabeza = (f"**secreview**: {n} hallazgo{'s' if n != 1 else ''} en este diff."
               if n else "**secreview**: sin hallazgos en este diff.")
@@ -136,9 +157,16 @@ def resumen(res: dict, dentro: int, fuera: list[dict]) -> str:
     if res["state"] == "error":
         partes += ["⚠️ La revisión **no pudo correr entera**, así que esto no es luz verde:", ""]
         partes += [f"- {nota}" for nota in res["notas"]] + [""]
-    if fuera:
+    if sin_comentar:
+        partes += ["⚠️ **Esto no se pudo dejar como comentario en el pull request.** Viene de un "
+                   "fork, y a esos GitHub les da a los workflows un token de sólo lectura. No es "
+                   "un error de quien mandó el aporte, y el check no falla por eso.", ""]
+        if fuera:
+            partes += ["Los hallazgos van todos acá, porque no pudieron ir a sus líneas:", ""]
+    elif fuera:
         partes += [f"{len(fuera)} hallazgo(s) fuera de las líneas del diff, así que no pueden ir "
                    "como comentario de línea:", ""]
+    if fuera:
         partes += [f"- `{h['archivo']}:{h['linea']}` — **{h['cwe']}** {h['titulo']} "
                    f"(`{h['regla']}`)" for h in fuera] + [""]
     if dentro:
@@ -184,6 +212,43 @@ def publicar(repo_slug: str, pr: int, res: dict, comentables: dict[str, set[int]
             "fuera_del_diff": len(fuera)}
 
 
+def viene_de_un_fork(entorno=None) -> bool:
+    """¿El pull request viene de otro repositorio? Lo dice el evento que deja el runner.
+
+    Importa por una sola cosa: a un `pull_request` que viene de un fork GitHub le da un token de
+    **sólo lectura**, así que ahí no poder comentar es lo esperado y no una falla. Sin evento
+    —una corrida a mano— o con uno que no se entiende, contesta False: ante la duda, no poder
+    publicar se sigue viendo como lo que es.
+    """
+    entorno = os.environ if entorno is None else entorno
+    ruta = entorno.get("GITHUB_EVENT_PATH") or ""
+    if not ruta:
+        return False
+    try:
+        pr = json.loads(Path(ruta).read_text(encoding="utf-8"))["pull_request"]
+        return pr["head"]["repo"]["full_name"] != pr["base"]["repo"]["full_name"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def avisar_sin_comentar(res: dict, motivo: str, log=print, entorno=None) -> dict:
+    """No se pudo comentar: que los hallazgos no se pierdan y que quede dicho por qué.
+
+    Van al log y al resumen de la corrida (`GITHUB_STEP_SUMMARY`), que es lo que ven en la
+    pestaña de checks tanto quien mandó el aporte como quien lo revisa.
+    """
+    entorno = os.environ if entorno is None else entorno
+    cuerpo = resumen(res, 0, res["hallazgos"], sin_comentar=True)
+    log("::warning title=secreview::No se pudo comentar en el pull request: viene de un fork y "
+        "el token es de sólo lectura. Los hallazgos están en el resumen de esta corrida.")
+    log(cuerpo)
+    destino = entorno.get("GITHUB_STEP_SUMMARY") or ""
+    if destino:
+        with open(destino, "a", encoding="utf-8") as f:
+            f.write(cuerpo + "\n")
+    return {"publicado": False, "motivo": motivo, "en_el_resumen": len(res["hallazgos"])}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Revisa el diff de un PR y comenta los hallazgos.")
     ap.add_argument("--repo", type=Path, default=Path("."))
@@ -219,7 +284,15 @@ def main(argv: list[str] | None = None) -> int:
             print("para publicar hacen falta --pr y --repo-slug (o GITHUB_REPOSITORY)",
                   file=sys.stderr)
             return 2
-        res["publicacion"] = publicar(a.repo_slug, a.pr, res, comentables)
+        try:
+            res["publicacion"] = publicar(a.repo_slug, a.pr, res, comentables)
+        except SinPermisoDeEscritura as exc:
+            # Se perdona en un solo caso: el pull request viene de un fork, donde el token de
+            # sólo lectura es de GitHub y no se arregla desde el workflow. En cualquier otro
+            # falta `pull-requests: write`, y taparlo con un check verde sería mentir.
+            if not viene_de_un_fork():
+                raise
+            res["publicacion"] = avisar_sin_comentar(res, str(exc))
     else:
         dentro = sum(1 for h in res["hallazgos"]
                      if h["linea"] in comentables.get(h["archivo"], set()))
